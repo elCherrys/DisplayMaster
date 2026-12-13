@@ -84,8 +84,27 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 
 Step 'Engine (C++, Release)'
 $cmake = Find-CMake
-& $cmake --preset windows-x64 "-DDM_VERSION=$Version" | Out-Null
-& $cmake --build --preset release --target DisplayMasterHost
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$hasVs17 = $false
+if (Test-Path $vswhere) {
+    $ver = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion 2>$null
+    if ($ver -and $ver.StartsWith('17.')) { $hasVs17 = $true }
+}
+if ($hasVs17) {
+    & $cmake --preset windows-x64 "-DDM_VERSION=$Version" | Out-Null
+    if ($LASTEXITCODE) { throw 'engine configure failed' }
+    & $cmake --build --preset release --target DisplayMasterHost
+} else {
+    $ninja = (Get-Command ninja -ErrorAction SilentlyContinue).Source
+    if (-not $ninja -and (Test-Path $vswhere)) {
+        $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+        if ($vs) { $ninja = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe' }
+    }
+    if (-not $ninja -or -not (Test-Path $ninja)) { throw 'Neither VS 2022 nor Ninja was found' }
+    & $cmake -S $root -B "$root\build\windows-x64" -G "Ninja Multi-Config" "-DCMAKE_MAKE_PROGRAM=$ninja" "-DDM_VERSION=$Version" | Out-Null
+    if ($LASTEXITCODE) { throw 'engine configure failed' }
+    & $cmake --build "$root\build\windows-x64" --config Release --target DisplayMasterHost
+}
 if ($LASTEXITCODE) { throw 'engine build failed' }
 Copy-Item "$root\build\windows-x64\windows\host\Release\DisplayMasterHost.exe" $Out
 

@@ -20,6 +20,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
@@ -42,6 +45,7 @@ jobs:
           }
           1..20 | ForEach-Object { "y" } | & $mgr --sdk_root="$sdk" --licenses | Out-Null
           "y" | & $mgr --sdk_root="$sdk" "ndk;27.0.12077973" "cmake;3.22.1"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Install Inno Setup 7
         shell: pwsh
@@ -54,14 +58,18 @@ jobs:
       - name: Build and run C++ unit tests
         shell: pwsh
         run: |
-          cmake --preset windows-x64 "-DDM_VERSION=$env:DM_VERSION"
-          cmake --build --preset debug
-          ctest --preset debug --output-on-failure
+          cmake -S . -B build/windows-x64 -G "Ninja Multi-Config" "-DDM_VERSION=$env:DM_VERSION"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/windows-x64 --config Debug
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir build/windows-x64 -C Debug --output-on-failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Package Windows installer and Android APK
         shell: pwsh
         run: |
           powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Version $env:DM_VERSION -DebugAndroid
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
