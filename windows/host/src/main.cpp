@@ -32,6 +32,8 @@
 //   Setup (elevated, used by the installer):
 //     --install-vdd <dir>       install the virtual display driver from <dir>\MttVDD.inf
 //     --uninstall-vdd           remove the virtual display driver
+//     --install-vad <dir>       install the virtual audio driver from <dir>\VirtualAudioDriver.inf
+//     --uninstall-vad           remove the virtual audio driver
 //     --probe-encoders          encode a test frame on every GPU with every backend/codec
 //     --selftest <seconds> [--out file]
 //                               capture+encode the primary monitor without a client,
@@ -46,6 +48,7 @@
 #include "core/win.h"
 #include "diagnostics.h"
 #include "display/display_config.h"
+#include "setup/vad_setup.h"
 #include "setup/vdd_setup.h"
 #include "session/host.h"
 #include "transport/connection.h"
@@ -104,6 +107,8 @@ int wmain(int argc, wchar_t** argv) {
     bool list = false;
     std::wstring install_vdd_dir;
     bool uninstall_vdd = false;
+    std::wstring install_vad_dir;
+    bool uninstall_vad = false;
     bool probe = false;
 
     for (int i = 1; i < argc; ++i) {
@@ -159,6 +164,12 @@ int wmain(int argc, wchar_t** argv) {
             install_vdd_dir = to_wide(next());
         } else if (a == "--uninstall-vdd") {
             uninstall_vdd = true;
+        } else if (a == "--install-vad") {
+            install_vad_dir = to_wide(next());
+        } else if (a == "--uninstall-vad") {
+            uninstall_vad = true;
+        } else if (a == "--audio") {
+            opts.force_audio_mode = audio_mode_from_name(next());
         } else if (a == "--set-monitor") {
             // Attach/detach a monitor by target id (see --list-monitors).
             const auto target = static_cast<uint32_t>(std::stoul(next()));
@@ -184,6 +195,8 @@ int wmain(int argc, wchar_t** argv) {
 
     if (!install_vdd_dir.empty()) return setup::install_vdd(install_vdd_dir);
     if (uninstall_vdd) return setup::uninstall_vdd();
+    if (!install_vad_dir.empty()) return setup::install_vad(install_vad_dir);
+    if (uninstall_vad) return setup::uninstall_vad();
     if (list) return list_monitors();
     if (probe) return probe_encoders();
     if (selftest_seconds > 0) return selftest(selftest_seconds, selftest_out, opts);

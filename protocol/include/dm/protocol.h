@@ -53,6 +53,11 @@ enum class MsgType : uint8_t {
     MoveWindow = 52,         // client -> host
     MoveWindowResult = 53,   // host -> client, reply to MoveWindow
 
+    // PC audio forwarding (48 kHz 16-bit PCM).
+    AudioConfig = 60,        // host -> client: audio stream format / active state
+    AudioFrame = 61,         // host -> client: interleaved PCM samples
+    AudioControl = 62,       // client -> host: enable/disable audio playback for this session
+
     // Wi-Fi only (see dm/noise.h): three Noise handshake messages, then every frame
     // travels sealed inside an Encrypted frame. USB (adb) stays plain.
     Handshake = 40,
@@ -121,6 +126,8 @@ enum HelloFlags : uint8_t {
     kHelloConfirmPairing = 1u << 0,
     // The device handles recovery frames (kFrameRecovery) and sends InvalidateFrames on loss.
     kHelloRecoveryFrames = 1u << 1,
+    // The device can receive and play PCM audio frames (AudioConfig / AudioFrame).
+    kHelloAudio = 1u << 2,
 };
 
 struct Hello {
@@ -147,6 +154,7 @@ struct Hello {
 // What the PC offers beyond streaming and input (Welcome.features).
 enum HostFeatures : uint32_t {
     kFeatureWindows = 1u << 0,  // WindowListRequest / MoveWindow
+    kFeatureAudio = 1u << 1,    // AudioConfig / AudioFrame / AudioControl
 };
 
 struct Welcome {
@@ -423,6 +431,36 @@ struct MoveWindowResult {
     MoveResult result = MoveResult::Moved;
     WindowTarget target = WindowTarget::Here;
     std::string title;  // the window's title, when there was one
+
+    void write(ByteWriter& w) const;
+    bool read(ByteReader& r);
+};
+
+// ---------------------------------------------------------------- audio
+
+struct AudioConfig {
+    static constexpr MsgType kType = MsgType::AudioConfig;
+    uint32_t sample_rate = 48000;
+    uint8_t channels = 2;
+    uint8_t bits_per_sample = 16;
+    bool active = true;
+
+    void write(ByteWriter& w) const;
+    bool read(ByteReader& r);
+};
+
+struct AudioFrame {
+    static constexpr MsgType kType = MsgType::AudioFrame;
+    uint64_t timestamp_us = 0;
+    std::vector<uint8_t> pcm;  // interleaved little-endian PCM
+
+    void write(ByteWriter& w) const;
+    bool read(ByteReader& r);
+};
+
+struct AudioControl {
+    static constexpr MsgType kType = MsgType::AudioControl;
+    bool enabled = true;
 
     void write(ByteWriter& w) const;
     bool read(ByteReader& r);

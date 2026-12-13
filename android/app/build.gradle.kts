@@ -15,7 +15,7 @@ android {
         targetSdk = 36
         // Release version from tools\package.ps1 (-PdmVersion=x.y.z), shared with the PC app:
         // the engine reinstalls the app over USB when the device has a different version.
-        val dmVersion = (project.findProperty("dmVersion") as String?) ?: "0.1.0"
+        val dmVersion = (project.findProperty("dmVersion") as String?) ?: "0.2.0"
         val (major, minor, patch) = dmVersion.split(".").map { it.toInt() }
         versionCode = major * 10000 + minor * 100 + patch
         versionName = dmVersion

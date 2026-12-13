@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.automirrored.rounded.ScreenShare
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TouchApp
@@ -319,6 +320,13 @@ private fun SettingsCard(settings: Settings, hasPen: Boolean, onSettings: ((Sett
             subtitle = stringResource(R.string.autoconnect_subtitle),
             checked = settings.autoConnect,
             onChange = { v -> onSettings { it.copy(autoConnect = v) } },
+        )
+        SwitchRow(
+            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+            title = stringResource(R.string.audio_title),
+            subtitle = stringResource(R.string.audio_subtitle),
+            checked = settings.audioEnabled,
+            onChange = { v -> onSettings { it.copy(audioEnabled = v) } },
         )
         SwitchRow(
             icon = Icons.Rounded.Keyboard,

@@ -1,0 +1,78 @@
+name: Build DisplayMaster
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (x.y.z)"
+        required: false
+        default: "0.2.0"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      DM_VERSION: ${{ inputs.version || '0.2.0' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android NDK 27 & CMake 3.22.1
+        shell: pwsh
+        run: |
+          $sdk = $env:ANDROID_HOME
+          if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+          $mgr = Join-Path $sdk "cmdline-tools\latest\bin\sdkmanager.bat"
+          if (-not (Test-Path $mgr)) {
+            $mgr = Get-ChildItem (Join-Path $sdk "cmdline-tools") -Filter "sdkmanager.bat" -Recurse | Select-Object -First 1 -ExpandProperty FullName
+          }
+          1..20 | ForEach-Object { "y" } | & $mgr --sdk_root="$sdk" --licenses | Out-Null
+          "y" | & $mgr --sdk_root="$sdk" "ndk;27.0.12077973" "cmake;3.22.1"
+
+      - name: Install Inno Setup 7
+        shell: pwsh
+        run: |
+          $exe = "$env:TEMP\innosetup-7.1.1-x64.exe"
+          Invoke-WebRequest -UseBasicParsing "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe" -OutFile $exe
+          $p = Start-Process $exe -ArgumentList "/VERYSILENT /ALLUSERS /NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Inno Setup install failed: $($p.ExitCode)" }
+
+      - name: Build and run C++ unit tests
+        shell: pwsh
+        run: |
+          cmake --preset windows-x64 "-DDM_VERSION=$env:DM_VERSION"
+          cmake --build --preset debug
+          ctest --preset debug --output-on-failure
+
+      - name: Package Windows installer and Android APK
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Version $env:DM_VERSION -DebugAndroid
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DisplayMaster-Setup-${{ env.DM_VERSION }}
+          path: dist/DisplayMaster-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DisplayMaster-Android-${{ env.DM_VERSION }}
+          path: dist/DisplayMaster/android/DisplayMaster.apk
+          if-no-files-found: error

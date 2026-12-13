@@ -13,6 +13,7 @@
 #include "core/json.h"
 #include "core/log.h"
 #include "core/win.h"
+#include "setup/vad_setup.h"
 
 namespace dm {
 
@@ -130,6 +131,13 @@ Host::Host(const HostOptions& opts) : opts_(opts), vdm_(std::make_unique<MttVddP
                        config_.get_float("pen_gamma", 1.0f)};
     load_stream_options();
     opts_.windows = &windows_;
+    opts_.audio = &audio_;
+    {
+        const AudioMode mode = opts_.force_audio_mode.value_or(
+            audio_mode_from_name(config_.get_string("audio_mode", "auto")));
+        const std::string ep = opts_.force_audio_mode ? std::string() : config_.get_string("audio_endpoint", "");
+        audio_.set_config(mode, ep);
+    }
     opts_.placement_for = [this](const std::string& device_id) {
         return placement_from_name(config_.get_string("place." + device_id, "right")).value_or(Placement::Right);
     };
@@ -368,6 +376,16 @@ std::string Host::handle_control(const std::string& request) {
         DM_LOGI("App auto-install on USB connect %s", enabled ? "enabled" : "disabled");
         return ok_json();
     }
+    if (cmd == "set_audio") {
+        if (opts_.force_audio_mode) return error_json("set on the engine command line");
+        const auto mode = audio_mode_from_name(json::get_string(request, "mode").value_or("auto"));
+        const auto ep = json::get_string(request, "endpoint_id").value_or("");
+        config_.set_string("audio_mode", audio_mode_name(mode));
+        config_.set_string("audio_endpoint", ep);
+        audio_.set_config(mode, ep);
+        DM_LOGI("Audio settings: mode=%s", audio_mode_name(mode));
+        return ok_json();
+    }
     if (cmd == "shutdown") {
         DM_LOGI("Shutdown requested by the DisplayMaster app");
         if (on_shutdown_requested) on_shutdown_requested();
@@ -409,7 +427,31 @@ std::string Host::status_json() {
         .field("gamma", static_cast<double>(pen.gamma))
         .end_object();
     std::error_code ec;
-    w.field("elevated", is_elevated()).field("vdd", vdm_.available()).field("adb", !adb_.adb_path().empty());
+    const bool vad_ok = setup::vad_state() == setup::VddState::Enabled;
+    const auto audio_st = audio_.status();
+    const auto audio_eps = list_audio_endpoints();
+    w.field("elevated", is_elevated())
+        .field("vdd", vdm_.available())
+        .field("vad", vad_ok)
+        .field("adb", !adb_.adb_path().empty());
+    w.key("audio")
+        .begin_object()
+        .field("mode", audio_mode_name(audio_st.mode))
+        .field("endpoint_id", audio_st.endpoint_id)
+        .field("endpoint", audio_st.endpoint_name)
+        .field("streaming", audio_st.streaming)
+        .field("virtual_available", audio_st.virtual_available)
+        .field("locked", opts_.force_audio_mode.has_value());
+    w.key("endpoints").begin_array();
+    for (const auto& ep : audio_eps) {
+        w.begin_object()
+            .field("id", ep.id)
+            .field("name", ep.name)
+            .field("virtual", ep.is_virtual)
+            .field("default", ep.is_default)
+            .end_object();
+    }
+    w.end_array().end_object();
     // Phones download the Android app from http://<address>:<port><apk_path> (Wi-Fi on).
     w.field("apk_path", std::filesystem::exists(bundled_apk_path(), ec) ? kApkUrlPath : "");
     w.key("addresses").begin_array();
@@ -468,6 +510,7 @@ std::string Host::status_json() {
             .field("gpu", st.adapter)
             .field("monitor", st.monitor)
             .field("pen", st.has_pen)
+            .field("audio", st.audio)
             .field("sent_fps", st.sent_fps)
             .field("mbps", st.mbps)
             .field("encode_ms", st.work_ms)

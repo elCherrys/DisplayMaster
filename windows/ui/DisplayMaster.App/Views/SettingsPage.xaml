@@ -88,6 +88,48 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Audio -->
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel Spacing="16">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <FontIcon FontSize="22" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Glyph="&#xE767;" />
+                            <TextBlock x:Uid="SettingsPage_29" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        </StackPanel>
+
+                        <InfoBar x:Uid="SettingsPage_30"
+                            IsClosable="False"
+                            IsOpen="{x:Bind Settings.ShowMissingVadWarning, Mode=OneWay}"
+                            Severity="Warning">
+                            <InfoBar.ActionButton>
+                                <HyperlinkButton x:Uid="DevicesPage_5" NavigateUri="https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases" />
+                            </InfoBar.ActionButton>
+                        </InfoBar>
+
+                        <Grid ColumnSpacing="24">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="300" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock x:Uid="SettingsPage_31" />
+                                <TextBlock x:Uid="SettingsPage_32" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{x:Bind Settings.CanEditAudio, Mode=OneWay}"
+                                      ItemsSource="{x:Bind Settings.AudioModes}" SelectedItem="{x:Bind Settings.AudioMode, Mode=TwoWay}" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind Settings.AudioStatusText, Mode=OneWay}" TextWrapping="Wrap" />
+                            <Button x:Uid="SettingsPage_33" Grid.Column="1" Command="{x:Bind Settings.OpenSoundMixerCommand}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
                 <!-- Moving windows -->
                 <Border Style="{StaticResource CardStyle}">
                     <Grid ColumnSpacing="20" RowSpacing="12">

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "audio/audio_hub.h"
 #include "core/config.h"
 #include "display/virtual_display.h"
 #include "ipc/control_server.h"
@@ -64,6 +65,7 @@ private:
     MdnsAdvertiser mdns_;
     // Declared before sessions_: sessions use it until they are gone.
     WindowMover windows_{[this] { return device_screens(); }};
+    AudioHub audio_;
     std::mutex mu_;
     std::map<uint32_t, std::unique_ptr<Session>> sessions_;
     uint32_t next_id_ = 1;

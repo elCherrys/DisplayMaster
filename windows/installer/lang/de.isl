@@ -13,9 +13,13 @@ ClickFinish=
 [CustomMessages]
 ComponentsGroup=Komponenten:
 TaskVdd=Virtuellen Bildschirmtreiber installieren (nötig, um den Desktop zu erweitern)
+TaskVad=Virtuellen Audiotreiber installieren (um Audio getrennt zum Gerät zu leiten)
 TaskFirewall=Geräten in privaten WLAN-Netzwerken die Verbindung erlauben
 ShortcutComment=Android-Tablet oder -Smartphone als zweiten Bildschirm nutzen
 StatusInstallVdd=Virtueller Bildschirmtreiber wird installiert (Windows fragt eventuell nach einer Bestätigung)...
+StatusInstallVad=Virtueller Audiotreiber wird installiert (Windows fragt eventuell nach einer Bestätigung)...
 StatusRegisterEngine=DisplayMaster-Engine wird eingerichtet...
 RemoveVddQuestion=Auch den virtuellen Bildschirmtreiber entfernen?
 RemoveVddHint=Wenn andere Apps (zum Beispiel Game-Streaming) virtuelle Bildschirme nutzen, besser behalten.
+RemoveVadQuestion=Auch den virtuellen Audiotreiber entfernen?
+RemoveVadHint=Wenn andere Apps den virtuellen Lautsprecher nutzen, besser behalten.

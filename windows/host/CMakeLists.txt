@@ -1,5 +1,6 @@
 # DisplayMaster host engine (Windows).
 add_library(dm_host_core STATIC
+  src/audio/audio_hub.cpp
   src/core/log.cpp
   src/core/win.cpp
   src/core/config.cpp
@@ -26,7 +27,9 @@ add_library(dm_host_core STATIC
   src/session/approval.cpp
   src/session/identity.cpp
   src/ipc/control_server.cpp
+  src/setup/driver_setup.cpp
   src/setup/vdd_setup.cpp
+  src/setup/vad_setup.cpp
   src/window/window_mover.cpp
 )
 target_include_directories(dm_host_core
@@ -49,7 +52,7 @@ target_link_options(DisplayMasterHost PRIVATE /ENTRY:wmainCRTStartup)
 
 if(DM_BUILD_TESTS)
   add_executable(dm_host_tests tests/virtual_display_test.cpp tests/display_config_test.cpp tests/cursor_test.cpp tests/json_test.cpp tests/approval_test.cpp
-    tests/window_mover_test.cpp tests/encoder_test.cpp tests/adb_auto_install_test.cpp)
+    tests/window_mover_test.cpp tests/encoder_test.cpp tests/adb_auto_install_test.cpp tests/audio_test.cpp)
   target_link_libraries(dm_host_tests PRIVATE dm_host_core GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(dm_host_tests)

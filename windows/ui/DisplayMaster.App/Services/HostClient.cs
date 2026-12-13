@@ -27,7 +27,14 @@ public sealed record HostInfo(
     string Name, int Port, bool Wifi, bool Elevated, bool Vdd, bool Adb,
     List<string> Addresses, List<string> AdbReady, List<string> AdbUnauthorized, PenCurve? Pen,
     string? ApkPath = null, StreamSettings? Stream = null,
-    bool WindowHotkey = true, bool WindowHotkeyActive = false, bool AdbAutoInstall = true);
+    bool WindowHotkey = true, bool WindowHotkeyActive = false, bool AdbAutoInstall = true,
+    bool Vad = false, AudioSettings? Audio = null);
+
+public sealed record AudioEndpoint(string Id, string Name, bool Virtual, bool Default);
+
+public sealed record AudioSettings(
+    string Mode, string EndpointId, string Endpoint, bool Streaming, bool VirtualAvailable, bool Locked,
+    List<AudioEndpoint>? Endpoints = null);
 
 /// <summary>Picture settings. BitrateKbps 0 = automatic; Locked = set by engine command-line flags.</summary>
 public sealed record StreamSettings(string Codec, int BitrateKbps, int MaxFps, double Scale, bool Locked);
@@ -40,7 +47,7 @@ public sealed record SessionInfo(
     int Id, string Name, string Model, string Transport, bool Streaming, string Mode, string Codec,
     int Width, int Height, int Fps, int BitrateKbps, string Encoder, string Gpu, string Monitor, bool Pen,
     double SentFps, double Mbps, double EncodeMs, double DecodeMs, int Dropped, MonitorRect Rect,
-    bool Udp = false, int UdpLostFrames = 0, string Position = "right");
+    bool Udp = false, int UdpLostFrames = 0, string Position = "right", bool Audio = false);
 
 /// <summary>
 /// Talks to DisplayMasterHost.exe over \\.\pipe\DisplayMaster.Control (one JSON request,
@@ -108,6 +115,9 @@ public sealed class HostClient : IDisposable
     public Task SetPenAsync(double min, double max, double gamma) =>
         RequestAsync(string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"{{\"cmd\":\"set_pen\",\"min\":{min:0.###},\"max\":{max:0.###},\"gamma\":{gamma:0.###}}}"));
+
+    public Task<bool> SetAudioAsync(string mode, string endpointId = "") =>
+        SendAsync($"{{\"cmd\":\"set_audio\",\"mode\":{JsonSerializer.Serialize(mode)},\"endpoint_id\":{JsonSerializer.Serialize(endpointId)}}}");
 
     /// <summary>False if the engine didn't get the request (not running, still starting).</summary>
     private async Task<bool> SendAsync(string request) => await RequestAsync(request) is not null;

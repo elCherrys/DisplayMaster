@@ -273,6 +273,10 @@ private fun QuickPanel(
                 icons = listOf(Icons.Rounded.TouchApp, Icons.Rounded.Mouse, Icons.Rounded.Gesture),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.audio_title), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(checked = settings.audioEnabled, onCheckedChange = { v -> onSettings { it.copy(audioEnabled = v) } })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.overlay_title), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Switch(checked = settings.showStats, onCheckedChange = { v -> onSettings { it.copy(showStats = v) } })
             }

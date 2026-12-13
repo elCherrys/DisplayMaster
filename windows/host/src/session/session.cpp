@@ -154,6 +154,7 @@ void Session::receive_loop() {
         }
     }
     running_ = false;
+    unsubscribe_audio();
     if (video_thread_.joinable()) video_thread_.join();
     input_.release_all();
     if (have_monitor_) vdm_.release(id_);
@@ -187,6 +188,7 @@ bool Session::handle_hello(const proto::Hello& h) {
     w.host_name = to_utf8(host);
     w.session_id = id_;
     if (opts_.windows) w.features |= proto::kFeatureWindows;
+    if (opts_.audio) w.features |= proto::kFeatureAudio;
 
     if (h.version != proto::kVersion) {
         w.reason = "Protocol version mismatch - update the app on both devices";
@@ -246,6 +248,8 @@ bool Session::handle_hello(const proto::Hello& h) {
         std::lock_guard lock(status_mu_);
         status_.udp = udp_active_;
     }
+    client_audio_capable_ = (h.flags & proto::kHelloAudio) != 0;
+    update_audio_subscription();
     video_thread_ = std::thread([this] { video_loop(); });
     return true;
 }
@@ -341,9 +345,74 @@ void Session::handle(const proto::RawMessage& m) {
             break;
         case MsgType::WindowListRequest:
         case MsgType::MoveWindow: handle_windows(m); break;
+        case MsgType::AudioControl:
+            if (auto ac = proto::decode<proto::AudioControl>(m.payload)) {
+                {
+                    std::lock_guard lock(audio_mu_);
+                    audio_enabled_ = ac->enabled;
+                }
+                update_audio_subscription();
+            }
+            break;
         case MsgType::Bye: running_ = false; conn_->close(); break;
         default: break;
     }
+}
+
+void Session::update_audio_subscription() {
+    if (!opts_.audio || !client_audio_capable_) return;
+    bool want = false;
+    uint64_t existing = 0;
+    {
+        std::lock_guard lock(audio_mu_);
+        want = audio_enabled_ && running_;
+        existing = audio_sub_id_;
+        if (!want && existing) audio_sub_id_ = 0;
+    }
+    if (!want) {
+        if (existing) {
+            opts_.audio->unsubscribe(existing);
+            send(proto::AudioConfig{48000, 2, 16, false});
+        }
+        std::lock_guard lock(status_mu_);
+        status_.audio = false;
+        return;
+    }
+    if (existing) return;
+    const uint64_t sub = opts_.audio->subscribe(
+        [this](uint64_t ts, const std::vector<uint8_t>& pcm) {
+            if (!running_) return;
+            proto::AudioFrame af;
+            af.timestamp_us = ts;
+            af.pcm = pcm;
+            if (!send(af)) running_ = false;
+        },
+        [this](const proto::AudioConfig& cfg) {
+            if (!running_) return;
+            send(cfg);
+            std::lock_guard lock(status_mu_);
+            status_.audio = cfg.active;
+        });
+    {
+        std::lock_guard lock(audio_mu_);
+        if (!audio_enabled_ || !running_) {
+            opts_.audio->unsubscribe(sub);
+            return;
+        }
+        audio_sub_id_ = sub;
+    }
+}
+
+void Session::unsubscribe_audio() {
+    if (!opts_.audio) return;
+    uint64_t sub = 0;
+    {
+        std::lock_guard lock(audio_mu_);
+        sub = std::exchange(audio_sub_id_, 0);
+    }
+    if (sub) opts_.audio->unsubscribe(sub);
+    std::lock_guard lock(status_mu_);
+    status_.audio = false;
 }
 
 void Session::handle_windows(const proto::RawMessage& m) {

@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 
+#include "audio/audio_hub.h"
 #include "display/virtual_display.h"
 #include "session/approval.h"
 #include "dm/noise.h"
@@ -55,6 +56,9 @@ struct HostOptions {
     PressureCurve pen_curve;            // shaping applied to pen pressure
     // Moves PC windows onto the device's screen (set by the Host; null: no such feature).
     WindowMover* windows = nullptr;
+    // Shared WASAPI audio capture (set by the Host; null: no audio forwarding).
+    AudioHub* audio = nullptr;
+    std::optional<AudioMode> force_audio_mode;
     // Automated tests: own data folder and control pipe, local connections count as
     // Wi-Fi (encrypted, need approval) and new pairings are approved automatically.
     bool test_mode = false;
@@ -78,6 +82,7 @@ struct SessionStatus {
     std::string encoder, adapter, monitor;  // monitor: GDI name
     RectI monitor_rect;
     bool has_pen = false;
+    bool audio = false;
     bool udp = false;  // video over UDP (Wi-Fi)
     Placement placement = Placement::Right;
     // Live, updated once per second.
@@ -121,6 +126,8 @@ private:
     bool log_input(const proto::RawMessage& m);
     // WindowListRequest / MoveWindow from the device.
     void handle_windows(const proto::RawMessage& m);
+    void update_audio_subscription();
+    void unsubscribe_audio();
     // False: video can't start (yet). `no_encoder`: and never will on this GPU (see pipe.problem()).
     bool setup_pipeline(class VideoPipeline& pipe, bool& no_encoder);
     std::vector<proto::Codec> codec_order() const;
@@ -171,6 +178,10 @@ private:
     std::atomic<bool> finished_{false};
     std::atomic<bool> force_keyframe_{true};
     std::atomic<bool> reconfigure_{false};
+    bool client_audio_capable_ = false;
+    bool audio_enabled_ = true;
+    uint64_t audio_sub_id_ = 0;
+    std::mutex audio_mu_;
 
     mutable std::mutex status_mu_;
     SessionStatus status_;

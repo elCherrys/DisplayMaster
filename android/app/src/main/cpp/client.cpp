@@ -84,6 +84,11 @@ void Client::disconnect() {
         close(fd);
     }
     if (thread_.joinable() && thread_.get_id() != std::this_thread::get_id()) thread_.join();
+    {
+        std::lock_guard lock(audio_mu_);
+        audio_player_.release();
+        audio_fallback_ = false;
+    }
     std::lock_guard lock(dec_mu_);
     decoder_.release();
     have_config_ = false;
@@ -111,6 +116,16 @@ void Client::set_surface(ANativeWindow* window) {
         return;
     }
     reconfigure_decoder_locked();
+}
+
+void Client::set_audio_enabled(bool enabled) {
+    {
+        std::lock_guard lock(audio_mu_);
+        audio_enabled_ = enabled;
+        audio_player_.set_muted(!enabled);
+        if (!enabled && audio_fallback_) listener_->on_audio_config(proto::AudioConfig{48000, 2, 16, false});
+    }
+    if (sock_ >= 0) send(proto::AudioControl{enabled});
 }
 
 void Client::reconfigure_decoder_locked() {
@@ -212,6 +227,7 @@ void Client::run(std::string host, uint16_t port, proto::Hello hello, std::optio
         std::lock_guard lock(pair_mu_);
         if (need_confirmation_) hello.flags |= proto::kHelloConfirmPairing;  // the PC shows its code too
         hello.flags |= proto::kHelloRecoveryFrames;  // UDP losses are repaired without keyframes
+        hello.flags |= proto::kHelloAudio;           // supports PCM audio playback
         // Declined before Hello (auto-connect to an unknown PC): leave without the PC asking anyone.
         if (need_confirmation_ && pair_decision_ == 0) {
             end_reason = "Pairing cancelled";
@@ -221,6 +237,12 @@ void Client::run(std::string host, uint16_t port, proto::Hello hello, std::optio
     if (running_) {
         if (identity) open_udp_socket(hello);  // Wi-Fi: offer a UDP port for video
         send(hello);
+        bool audio_on = true;
+        {
+            std::lock_guard lock(audio_mu_);
+            audio_on = audio_enabled_;
+        }
+        if (!audio_on) send(proto::AudioControl{false});
     }
     stats_start_us_ = last_ping_us_ = mono_us();
     bytes_ = 0;
@@ -298,6 +320,14 @@ void Client::run(std::string host, uint16_t port, proto::Hello hello, std::optio
         channel_.reset();
     }
     {
+        std::lock_guard lock(audio_mu_);
+        audio_player_.release();
+        if (audio_fallback_) {
+            listener_->on_audio_config(proto::AudioConfig{48000, 2, 16, false});
+            audio_fallback_ = false;
+        }
+    }
+    {
         std::lock_guard lock(dec_mu_);
         decoder_.release();
         have_config_ = false;
@@ -342,6 +372,32 @@ void Client::handle(const proto::RawMessage& m) {
             break;
         case proto::MsgType::MoveWindowResult:
             if (auto r = proto::decode<proto::MoveWindowResult>(m.payload)) listener_->on_move_result(*r);
+            break;
+        case proto::MsgType::AudioConfig:
+            if (auto ac = proto::decode<proto::AudioConfig>(m.payload)) {
+                std::lock_guard lock(audio_mu_);
+                if (!ac->active) {
+                    audio_player_.release();
+                    if (audio_fallback_) {
+                        listener_->on_audio_config(*ac);
+                        audio_fallback_ = false;
+                    }
+                } else if (audio_player_.configure(*ac)) {
+                    audio_fallback_ = false;
+                    audio_player_.set_muted(!audio_enabled_);
+                } else {
+                    audio_fallback_ = true;
+                    listener_->on_audio_config(*ac);
+                }
+            }
+            break;
+        case proto::MsgType::AudioFrame:
+            if (auto af = proto::decode<proto::AudioFrame>(m.payload)) {
+                std::lock_guard lock(audio_mu_);
+                if (!audio_enabled_ || af->pcm.empty()) break;
+                if (audio_fallback_) listener_->on_audio_frame(af->pcm);
+                else audio_player_.enqueue(af->pcm.data(), af->pcm.size());
+            }
             break;
         default: break;
     }

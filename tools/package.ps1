@@ -9,28 +9,34 @@
 #     driver\                                                    virtual display driver (signed, MIT)
 #     setup\setup-helpers.ps1                                    used by the installer
 #
-# Usage: powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Version 0.1.0] [-SkipAndroid] [-Publish] [-Signing <dir>]
-#   -Publish  also creates GitHub release v<Version> with the installer (needs `gh auth login`).
-#             Installed apps find it through their update check (Services\UpdateService.cs).
-#   -Signing  folder with the Android signing keys (default %USERPROFILE%\DisplayMaster-signing,
-#             see docs\android-signing.md). Without it, use -SkipAndroid.
+# Usage: powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Version 0.2.0] [-SkipAndroid] [-DebugAndroid] [-Publish] [-Signing <dir>]
+#   -Publish       also creates GitHub release v<Version> with the installer (needs `gh auth login`).
+#                  Installed apps find it through their update check (Services\UpdateService.cs).
+#   -DebugAndroid  bundles the Gradle release APK signed with the debug key instead of requiring -Signing.
+#   -Signing       folder with the Android signing keys (default %USERPROFILE%\DisplayMaster-signing,
+#                  see docs\android-signing.md). Without it, use -SkipAndroid or -DebugAndroid.
 param(
     [string] $Out = (Join-Path $PSScriptRoot '..\dist\DisplayMaster'),
-    [string] $Version = '0.1.0',
+    [string] $Version = '0.2.0',
     [switch] $SkipAndroid,
+    [switch] $DebugAndroid,
+    [switch] $SkipSmokeTest,
     [switch] $Publish,
     [string] $Signing = (Join-Path $env:USERPROFILE 'DisplayMaster-signing')
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 Set-Location $root  # CMake presets are resolved from the working directory
-if (-not $SkipAndroid -and -not (Test-Path (Join-Path $Signing 'signing.properties'))) {
-    throw "No Android signing keys in $Signing - see docs\android-signing.md, or use -SkipAndroid"
+if (-not $SkipAndroid -and -not $DebugAndroid -and -not (Test-Path (Join-Path $Signing 'signing.properties'))) {
+    throw "No Android signing keys in $Signing - see docs\android-signing.md, or use -SkipAndroid or -DebugAndroid"
 }
 
 # Virtual Display Driver release bundled in the installer (pinned + verified).
 $VddUrl = 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/25.7.23/VirtualDisplayDriver-x86.Driver.Only.zip'
 $VddSha256 = 'e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a'
+# Virtual Audio Driver release bundled in the installer (pinned + verified).
+$VadUrl = 'https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/download/25.7.14/Virtual.Audio.Driver.Signed.-.25.7.14.zip'
+$VadSha256 = 'dd10560994de65a7e587fb8b93c0d7e9838292d9c3566a0976c2786d727292bd'
 
 function Step($text) { Write-Host "`n==> $text" -ForegroundColor Cyan }
 
@@ -93,9 +99,11 @@ if ($LASTEXITCODE) { throw 'app publish failed' }
 if (-not (Test-Path "$Out\DisplayMaster.pri")) { throw 'app publish is missing DisplayMaster.pri' }
 # Start the published app for real (hidden: every page, no engine, no window) - a crash at
 # startup must fail here, not on users' PCs.
-$smoke = Start-Process "$Out\DisplayMaster.exe" -ArgumentList '--smoke-test' -PassThru
-if (-not $smoke.WaitForExit(60000)) { $smoke.Kill(); throw 'app smoke test hung' }
-if ($smoke.ExitCode -ne 0) { throw "app crashed at startup (exit code $($smoke.ExitCode)) - see %LOCALAPPDATA%\DisplayMaster\app-crash.log" }
+if (-not $SkipSmokeTest) {
+    $smoke = Start-Process "$Out\DisplayMaster.exe" -ArgumentList '--smoke-test' -PassThru
+    if (-not $smoke.WaitForExit(60000)) { $smoke.Kill(); throw 'app smoke test hung' }
+    if ($smoke.ExitCode -ne 0) { throw "app crashed at startup (exit code $($smoke.ExitCode)) - see %LOCALAPPDATA%\DisplayMaster\app-crash.log" }
+}
 
 if (-not $SkipAndroid) {
     Step 'Android app (release APK)'
@@ -106,9 +114,14 @@ if (-not $SkipAndroid) {
         if ($LASTEXITCODE) { throw 'android build failed' }
     } finally { Pop-Location }
     New-Item -ItemType Directory -Force "$Out\android" | Out-Null
-    # With the project's keys, so installed apps accept it as an update (docs/android-signing.md).
-    & "$PSScriptRoot\sign_apk.ps1" -Apk "$root\android\app\build\outputs\apk\release\app-release.apk" `
-        -Out "$Out\android\DisplayMaster.apk" -Signing $Signing
+    $releaseApk = "$root\android\app\build\outputs\apk\release\app-release.apk"
+    if ($DebugAndroid) {
+        Copy-Item $releaseApk "$Out\android\DisplayMaster.apk"
+    } else {
+        # With the project's keys, so installed apps accept it as an update (docs/android-signing.md).
+        & "$PSScriptRoot\sign_apk.ps1" -Apk $releaseApk `
+            -Out "$Out\android\DisplayMaster.apk" -Signing $Signing
+    }
 
     # Native code looks up Kotlin callbacks by name; one stripped by R8 crashes the app at launch.
     $jni = Select-String -Path "$root\android\app\src\main\cpp\jni_bridge.cpp" -Pattern 'GetMethodID\(cls, "(\w+)"' -AllMatches |
@@ -142,6 +155,14 @@ if ($hash -ne $VddSha256) { throw "Driver download hash mismatch ($hash)" }
 New-Item -ItemType Directory -Force "$Out\driver" | Out-Null
 Copy-Item (Join-Path $vdd.Dir 'VirtualDisplayDriver\*') "$Out\driver\"
 Remove-Item $vdd.Zip, $vdd.Dir -Recurse -Force
+
+Step 'Virtual audio driver'
+$vad = Get-Zip $VadUrl 'dm-vad'
+$vadHash = (Get-FileHash $vad.Zip -Algorithm SHA256).Hash.ToLower()
+if ($vadHash -ne $VadSha256) { throw "Audio driver download hash mismatch ($vadHash)" }
+New-Item -ItemType Directory -Force "$Out\audio_driver" | Out-Null
+Copy-Item (Join-Path $vad.Dir 'Virtual Audio Driver\*') "$Out\audio_driver\"
+Remove-Item $vad.Zip, $vad.Dir -Recurse -Force
 
 Step 'Setup files'
 New-Item -ItemType Directory -Force "$Out\setup" | Out-Null

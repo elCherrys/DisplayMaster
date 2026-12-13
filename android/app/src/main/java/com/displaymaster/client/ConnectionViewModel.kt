@@ -47,6 +47,7 @@ data class Settings(
     val autoConnect: Boolean = false,   // connect to a known PC as soon as it shows up on the network
     val touchGestures: Boolean = true,  // Touch mode: 2-finger scroll / pinch-zoom, 3-finger swipes
     val preferredCodec: Int = Proto.CODEC_HEVC,
+    val audioEnabled: Boolean = true,
 )
 
 data class RecentHost(val address: String, val name: String)
@@ -103,6 +104,7 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app), NativeClien
         _state.value = UiState(phase = Phase.Connecting, target = if (usb) "USB" else address, usb = usb,
             hostName = hostName, reconnecting = retry)
         // Wi-Fi is always encrypted; USB goes through adb's authorized link.
+        client.setAudioEnabled(_settings.value.audioEnabled)
         client.connect(address, port, hello, _settings.value, if (usb) null else pairing.identity)
     }
 
@@ -178,7 +180,9 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app), NativeClien
             .putBoolean("autoConnect", s.autoConnect)
             .putBoolean("touchGestures", s.touchGestures)
             .putInt("codec", s.preferredCodec)
+            .putBoolean("audioEnabled", s.audioEnabled)
             .apply()
+        client.setAudioEnabled(s.audioEnabled)
         if (_state.value.phase == Phase.Streaming) pushSettings()
     }
 
@@ -264,6 +268,7 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app), NativeClien
         autoConnect = prefs.getBoolean("autoConnect", false),
         touchGestures = prefs.getBoolean("touchGestures", true),
         preferredCodec = prefs.getInt("codec", Proto.CODEC_HEVC),
+        audioEnabled = prefs.getBoolean("audioEnabled", true),
     )
 
     private fun loadRecents(): List<RecentHost> =

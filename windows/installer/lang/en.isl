@@ -22,9 +22,13 @@ ClickFinish=
 [CustomMessages]
 ComponentsGroup=Components:
 TaskVdd=Install the virtual display driver (needed to extend the desktop)
+TaskVad=Install the virtual audio driver (needed to separate audio on the PC)
 TaskFirewall=Allow devices on private Wi-Fi networks to connect
 ShortcutComment=Use your Android tablet or phone as a second screen
 StatusInstallVdd=Installing the virtual display driver (Windows may ask you to confirm)...
+StatusInstallVad=Installing the virtual audio driver (Windows may ask you to confirm)...
 StatusRegisterEngine=Registering the DisplayMaster engine...
 RemoveVddQuestion=Also remove the virtual display driver?
 RemoveVddHint=Keep it if other apps (for example game streaming) use virtual displays.
+RemoveVadQuestion=Also remove the virtual audio driver?
+RemoveVadHint=Keep it if other apps use the virtual speaker or microphone.

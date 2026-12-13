@@ -1,6 +1,9 @@
 package com.displaymaster.client
 
 import android.graphics.Bitmap
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.view.Surface
 
 /** Wire-protocol enums, mirrored from protocol/include/dm/protocol.h. */
@@ -48,6 +51,7 @@ object Proto {
     const val POSTURE_FOLDED = 3
 
     const val FEATURE_WINDOWS = 1 shl 0
+    const val FEATURE_AUDIO = 1 shl 1
 
     const val WINDOW_HERE = 1 shl 0
     const val WINDOW_MINIMIZED = 1 shl 1
@@ -127,6 +131,7 @@ class NativeClient(private val listener: Listener) : AutoCloseable {
     enum class State { Connecting, Connected, Streaming, Disconnected, Error }
 
     private var handle: Long = nativeCreate()
+    @Volatile private var fallbackTrack: AudioTrack? = null
 
     /** [identity]: this device's key; non-null encrypts the connection (always over Wi-Fi). */
     fun connect(host: String, port: Int, info: DeviceInfo.Hello, settings: Settings, identity: ByteArray?) = nativeConnect(
@@ -138,8 +143,12 @@ class NativeClient(private val listener: Listener) : AutoCloseable {
 
     fun confirmPairing(codesMatch: Boolean) = nativeConfirmPairing(handle, codesMatch)
 
-    fun disconnect() = nativeDisconnect(handle)
+    fun disconnect() {
+        releaseFallbackTrack()
+        nativeDisconnect(handle)
+    }
     fun setSurface(surface: Surface?) = nativeSetSurface(handle, surface)
+    fun setAudioEnabled(enabled: Boolean) = nativeSetAudioEnabled(handle, enabled)
 
     fun sendPen(flags: Int, x: Float, y: Float, pressure: Float, tiltRad: Float, orientationRad: Float, timeUs: Long) =
         nativeSendPen(handle, flags, x, y, pressure, tiltRad, orientationRad, timeUs)
@@ -171,6 +180,7 @@ class NativeClient(private val listener: Listener) : AutoCloseable {
     fun moveWindow(id: Long, target: Int) = nativeMoveWindow(handle, id, target)
 
     override fun close() {
+        releaseFallbackTrack()
         if (handle != 0L) {
             nativeDestroy(handle)
             handle = 0
@@ -210,6 +220,48 @@ class NativeClient(private val listener: Listener) : AutoCloseable {
     @Suppress("unused")
     private fun onNativeMoveResult(result: Int, target: Int, title: String) =
         listener.onMoveResult(MoveResult(result, target, title))
+
+    @Suppress("unused")
+    private fun onNativeAudioConfig(sampleRate: Int, channels: Int, bitsPerSample: Int, active: Boolean) {
+        releaseFallbackTrack()
+        if (!active || sampleRate <= 0 || bitsPerSample != 16) return
+        val chMask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
+        val minBuf = AudioTrack.getMinBufferSize(sampleRate, chMask, AudioFormat.ENCODING_PCM_16BIT)
+        if (minBuf <= 0) return
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(chMask)
+                    .build(),
+            )
+            .setBufferSizeInBytes(maxOf(minBuf, sampleRate * channels * 2 / 20))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+        track.play()
+        fallbackTrack = track
+    }
+
+    @Suppress("unused")
+    private fun onNativeAudioFrame(pcm: ByteArray) {
+        fallbackTrack?.write(pcm, 0, pcm.size)
+    }
+
+    private fun releaseFallbackTrack() {
+        val t = fallbackTrack ?: return
+        fallbackTrack = null
+        runCatching {
+            t.stop()
+            t.release()
+        }
+    }
 
     /** RGBA with straight alpha, as the PC sends it. */
     private fun iconBitmap(rgba: ByteArray?, size: Int): Bitmap? {
@@ -251,6 +303,7 @@ class NativeClient(private val listener: Listener) : AutoCloseable {
     )
     private external fun nativeRequestWindows(handle: Long)
     private external fun nativeMoveWindow(handle: Long, id: Long, target: Int)
+    private external fun nativeSetAudioEnabled(handle: Long, enabled: Boolean)
 
     companion object {
         init {

@@ -5,7 +5,7 @@
 ; Language: asked at the start (preselected from Windows' display language); /LANG=de picks one.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\dist\DisplayMaster"
@@ -55,6 +55,7 @@ Name: "zh_CN"; MessagesFile: "compiler:Languages\ChineseSimplified.isl,lang\zh_C
 
 [Tasks]
 Name: "vdd"; Description: "{cm:TaskVdd}"; GroupDescription: "{cm:ComponentsGroup}"
+Name: "vad"; Description: "{cm:TaskVad}"; GroupDescription: "{cm:ComponentsGroup}"
 Name: "firewall"; Description: "{cm:TaskFirewall}"; GroupDescription: "{cm:ComponentsGroup}"
 
 [Files]
@@ -72,10 +73,14 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; Remember whether we installed the driver, so uninstall only removes what it added.
 Root: HKLM; Subkey: "Software\DisplayMaster"; ValueType: dword; ValueName: "InstalledVdd"; ValueData: 1; \
   Flags: uninsdeletekey; Tasks: vdd
+Root: HKLM; Subkey: "Software\DisplayMaster"; ValueType: dword; ValueName: "InstalledVad"; ValueData: 1; \
+  Flags: uninsdeletekey; Tasks: vad
 
 [Run]
 Filename: "{app}\DisplayMasterHost.exe"; Parameters: "--install-vdd ""{app}\driver"" --log auto"; \
   StatusMsg: "{cm:StatusInstallVdd}"; Flags: runhidden waituntilterminated; Tasks: vdd
+Filename: "{app}\DisplayMasterHost.exe"; Parameters: "--install-vad ""{app}\audio_driver"" --log auto"; \
+  StatusMsg: "{cm:StatusInstallVad}"; Flags: runhidden waituntilterminated; Tasks: vad
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup\setup-helpers.ps1"" -Action Install -AppDir ""{app}"" {code:FirewallSwitch}"; \
   StatusMsg: "{cm:StatusRegisterEngine}"; Flags: runhidden waituntilterminated
 Filename: "{app}\DisplayMaster.exe"; Description: "{cm:LaunchProgram,DisplayMaster}"; Flags: postinstall nowait skipifsilent runasoriginaluser
@@ -122,4 +127,9 @@ begin
        (MsgBox(CustomMessage('RemoveVddQuestion') + #13#10 + CustomMessage('RemoveVddHint'),
                mbConfirmation, MB_YESNO) = IDYES) then
       Exec(ExpandConstant('{app}\DisplayMasterHost.exe'), '--uninstall-vdd', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if RegQueryDWordValue(HKLM, 'Software\DisplayMaster', 'InstalledVad', Installed) and (Installed = 1) then
+    if UninstallSilent or
+       (MsgBox(CustomMessage('RemoveVadQuestion') + #13#10 + CustomMessage('RemoveVadHint'),
+               mbConfirmation, MB_YESNO) = IDYES) then
+      Exec(ExpandConstant('{app}\DisplayMasterHost.exe'), '--uninstall-vad', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;

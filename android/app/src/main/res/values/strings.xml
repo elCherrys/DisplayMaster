@@ -35,6 +35,8 @@
     <string name="autoconnect_subtitle">When the app is open and a PC you\'ve connected to before is on this Wi-Fi</string>
     <string name="shortcuts_title">Shortcut bar</string>
     <string name="shortcuts_subtitle">Undo, Ctrl, Space, brush size… on the left edge while streaming</string>
+    <string name="audio_title">PC audio</string>
+    <string name="audio_subtitle">Play audio routed from the PC on this device</string>
     <string name="pen_detected">Pen detected: pressure, tilt, hover and the side button work in Windows Ink apps.</string>
 
     <!-- Errors and dialogs -->

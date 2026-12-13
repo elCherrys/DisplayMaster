@@ -10,6 +10,7 @@ set(DM_BUILD_TESTS OFF)
 add_subdirectory(${DM_ROOT}/protocol ${CMAKE_BINARY_DIR}/protocol)
 
 add_library(dmclient SHARED
+  audio_player.cpp
   client.cpp
   decoder.cpp
   jni_bridge.cpp)

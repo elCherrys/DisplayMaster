@@ -24,7 +24,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly HostClient _host;
     private readonly DispatcherQueueTimer _debounce;
     private readonly EngineSwitch _hotkeySwitch, _installSwitch;
-    private bool _loaded, _applying;
+    private bool _loaded, _audioLoaded, _applying;
 
     public IReadOnlyList<Choice<int>> FrameRates { get; } =
     [
@@ -41,6 +41,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         new("auto", Loc.S("Codec_Auto")), new("hevc", "HEVC (H.265)"), new("h264", Loc.S("Codec_H264")), new("av1", Loc.S("Codec_Av1")),
     ];
 
+    public IReadOnlyList<Choice<string>> AudioModes { get; } =
+    [
+        new("auto", Loc.S("AudioMode_Auto")),
+        new("virtual", Loc.S("AudioMode_Virtual")),
+        new("default", Loc.S("AudioMode_Default")),
+        new("off", Loc.S("AudioMode_Off")),
+    ];
+
     [ObservableProperty] public partial bool AutoBitrate { get; set; } = true;
     /// <summary>Fixed bitrate in Mbit/s when <see cref="AutoBitrate"/> is off.</summary>
     [ObservableProperty] public partial double BitrateMbps { get; set; } = 40;
@@ -49,6 +57,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] public partial Choice<string>? Codec { get; set; }
     /// <summary>Engine started with picture flags: they win, the controls are read-only.</summary>
     [ObservableProperty] public partial bool Locked { get; set; }
+
+    [ObservableProperty] public partial Choice<string>? AudioMode { get; set; }
+    [ObservableProperty] public partial bool AudioLocked { get; set; }
+    [ObservableProperty] public partial bool VadInstalled { get; set; } = true;
+    [ObservableProperty] public partial bool ShowMissingVadWarning { get; set; }
+    [ObservableProperty] public partial string AudioStatusText { get; set; } = "";
 
     /// <summary>The engine's send-window-to-device shortcut (Ctrl+Alt+Win+Right).</summary>
     [ObservableProperty] public partial bool WindowHotkey { get; set; } = true;
@@ -63,6 +77,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] public partial bool NotifyDevices { get; set; } = true;
 
     public bool CanEdit => !Locked;
+    public bool CanEditAudio => !AudioLocked;
     public string BitrateText => $"{BitrateMbps:0} Mbit/s";
     public string VersionText => Loc.F("About_Version", UpdateService.CurrentVersion.ToString(3));
 
@@ -83,6 +98,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         FrameRate = FrameRates[0];
         Scale = Scales[0];
         Codec = Codecs[0];
+        AudioMode = AudioModes[0];
         StartWithWindows = ReadAutostart();
         NotifyDevices = ReadAppSetting("NotifyDevices", 1) != 0;
         _applying = false;
@@ -119,6 +135,44 @@ public sealed partial class SettingsViewModel : ObservableObject
         _applying = true;
         AdbAutoInstall = enabled;
         _applying = false;
+    }
+
+    public void LoadAudio(AudioSettings a, bool vadInstalled)
+    {
+        VadInstalled = vadInstalled || a.VirtualAvailable;
+        AudioLocked = a.Locked;
+        OnPropertyChanged(nameof(CanEditAudio));
+        AudioStatusText = a.Mode == "off"
+            ? Loc.S("AudioStatus_Off")
+            : !string.IsNullOrEmpty(a.Endpoint)
+                ? Loc.F("AudioStatus_Capturing", a.Endpoint)
+                : Loc.S("AudioStatus_Idle");
+        ShowMissingVadWarning = a.Mode == "virtual" && !VadInstalled;
+        if (_audioLoaded && !a.Locked) return;
+        _audioLoaded = true;
+        _applying = true;
+        AudioMode = AudioModes.FirstOrDefault(m => m.Value == a.Mode) ?? AudioModes[0];
+        _applying = false;
+    }
+
+    partial void OnAudioModeChanged(Choice<string>? value)
+    {
+        if (_applying || AudioLocked || value is null) return;
+        ShowMissingVadWarning = value.Value == "virtual" && !VadInstalled;
+        _ = _host.SetAudioAsync(value.Value);
+    }
+
+    [RelayCommand]
+    private static void OpenSoundMixer()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-settings:apps-volume") { UseShellExecute = true });
+        }
+        catch (Exception e)
+        {
+            Debug.WriteLine($"Opening sound mixer failed: {e.Message}");
+        }
     }
 
     partial void OnAdbAutoInstallChanged(bool value)

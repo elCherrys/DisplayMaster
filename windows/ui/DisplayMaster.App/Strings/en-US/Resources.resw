@@ -626,4 +626,44 @@
     <value>{0} is connected</value>
     <comment>{0}: device name</comment>
   </data>
+  <data name="SettingsPage_29.Text" xml:space="preserve">
+    <value>Audio</value>
+  </data>
+  <data name="SettingsPage_30.Title" xml:space="preserve">
+    <value>Virtual audio driver isn't installed</value>
+  </data>
+  <data name="SettingsPage_30.Message" xml:space="preserve">
+    <value>Install the virtual audio driver to create a separate speaker device for DisplayMaster, or switch Audio source to PC default speakers.</value>
+  </data>
+  <data name="SettingsPage_31.Text" xml:space="preserve">
+    <value>Audio source</value>
+  </data>
+  <data name="SettingsPage_32.Text" xml:space="preserve">
+    <value>Use the virtual speaker to keep tablet audio separate in Extend mode by assigning specific apps in Windows Sound Mixer.</value>
+  </data>
+  <data name="SettingsPage_33.Content" xml:space="preserve">
+    <value>Windows Sound Mixer</value>
+  </data>
+  <data name="AudioMode_Auto" xml:space="preserve">
+    <value>Automatic (virtual speaker if installed)</value>
+  </data>
+  <data name="AudioMode_Virtual" xml:space="preserve">
+    <value>Virtual speaker only (separate audio)</value>
+  </data>
+  <data name="AudioMode_Default" xml:space="preserve">
+    <value>PC default speakers (mirror audio)</value>
+  </data>
+  <data name="AudioMode_Off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="AudioStatus_Off" xml:space="preserve">
+    <value>Audio forwarding is off.</value>
+  </data>
+  <data name="AudioStatus_Idle" xml:space="preserve">
+    <value>Waiting for a connected device (or matching audio endpoint).</value>
+  </data>
+  <data name="AudioStatus_Capturing" xml:space="preserve">
+    <value>Capturing: {0}</value>
+    <comment>{0}: audio endpoint name</comment>
+  </data>
 </root>

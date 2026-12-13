@@ -13,9 +13,13 @@ ClickFinish=
 [CustomMessages]
 ComponentsGroup=组件：
 TaskVdd=安装虚拟显示驱动（扩展桌面时需要）
+TaskVad=安装虚拟音频驱动（用于单独将音频发送到设备）
 TaskFirewall=允许专用 Wi-Fi 网络中的设备连接
 ShortcutComment=将 Android 平板电脑或手机用作第二屏幕
 StatusInstallVdd=正在安装虚拟显示驱动（Windows 可能会要求确认）...
+StatusInstallVad=正在安装虚拟音频驱动（Windows 可能会要求确认）...
 StatusRegisterEngine=正在设置 DisplayMaster 引擎...
 RemoveVddQuestion=是否同时移除虚拟显示驱动？
 RemoveVddHint=如果其他应用（例如游戏串流）也使用虚拟显示器，请保留它。
+RemoveVadQuestion=是否同时移除虚拟音频驱动？
+RemoveVadHint=如果其他应用也使用虚拟扬声器，请保留它。

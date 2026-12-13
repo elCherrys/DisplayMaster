@@ -57,6 +57,8 @@ public:
         on_features_ = env->GetMethodID(cls, "onNativeHostFeatures", "(I)V");
         on_windows_ = env->GetMethodID(cls, "onNativeWindowList", "([J[Ljava/lang/String;[Ljava/lang/String;[I[I[[B)V");
         on_move_ = env->GetMethodID(cls, "onNativeMoveResult", "(IILjava/lang/String;)V");
+        on_audio_config_ = env->GetMethodID(cls, "onNativeAudioConfig", "(IIIZ)V");
+        on_audio_frame_ = env->GetMethodID(cls, "onNativeAudioFrame", "([B)V");
         string_class_ = static_cast<jclass>(env->NewGlobalRef(env->FindClass("java/lang/String")));
         bytes_class_ = static_cast<jclass>(env->NewGlobalRef(env->FindClass("[B")));
     }
@@ -148,6 +150,22 @@ public:
         env->DeleteLocalRef(title);
     }
 
+    void on_audio_config(const proto::AudioConfig& cfg) override {
+        JniEnv env;
+        env->CallVoidMethod(obj_, on_audio_config_, static_cast<jint>(cfg.sample_rate), static_cast<jint>(cfg.channels),
+                            static_cast<jint>(cfg.bits_per_sample), static_cast<jboolean>(cfg.active));
+    }
+
+    void on_audio_frame(const std::vector<uint8_t>& pcm) override {
+        if (pcm.empty()) return;
+        JniEnv env;
+        jbyteArray arr = env->NewByteArray(static_cast<jsize>(pcm.size()));
+        env->SetByteArrayRegion(arr, 0, static_cast<jsize>(pcm.size()),
+                                reinterpret_cast<const jbyte*>(pcm.data()));
+        env->CallVoidMethod(obj_, on_audio_frame_, arr);
+        env->DeleteLocalRef(arr);
+    }
+
 private:
     // Window titles are arbitrary UTF-8; NewStringUTF wants modified UTF-8 and aborts on
     // 4-byte sequences (emoji), so strings go through UTF-16.
@@ -183,6 +201,7 @@ private:
 
     jobject obj_;
     jmethodID on_state_, on_config_, on_stats_, is_known_pc_, on_pairing_, on_features_, on_windows_, on_move_;
+    jmethodID on_audio_config_, on_audio_frame_;
     jclass string_class_, bytes_class_;
 };
 
@@ -377,6 +396,11 @@ JNIEXPORT void JNICALL Java_com_displaymaster_client_NativeClient_nativeRequestW
 JNIEXPORT void JNICALL Java_com_displaymaster_client_NativeClient_nativeMoveWindow(JNIEnv*, jobject, jlong h, jlong id,
                                                                                    jint target) {
     client_of(h)->send(proto::MoveWindow{static_cast<uint64_t>(id), static_cast<proto::WindowTarget>(target)});
+}
+
+JNIEXPORT void JNICALL Java_com_displaymaster_client_NativeClient_nativeSetAudioEnabled(JNIEnv*, jobject, jlong h,
+                                                                                        jboolean enabled) {
+    client_of(h)->set_audio_enabled(enabled);
 }
 
 }  // extern "C"

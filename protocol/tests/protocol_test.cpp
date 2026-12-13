@@ -346,3 +346,25 @@ TEST(Protocol, MoveWindowRoundtrip) {
     EXPECT_EQ(r.target, WindowTarget::Here);
     EXPECT_EQ(r.title, "Task Manager");
 }
+
+TEST(Protocol, AudioMessagesRoundtrip) {
+    const auto cfg = roundtrip(AudioConfig{48000, 2, 16, true});
+    EXPECT_EQ(cfg.sample_rate, 48000u);
+    EXPECT_EQ(cfg.channels, 2);
+    EXPECT_EQ(cfg.bits_per_sample, 16);
+    EXPECT_TRUE(cfg.active);
+
+    AudioFrame f;
+    f.timestamp_us = 987654321ull;
+    f.pcm = {1, 2, 3, 4, 5, 6, 7, 8};
+    const auto got = roundtrip(f);
+    EXPECT_EQ(got.timestamp_us, f.timestamp_us);
+    EXPECT_EQ(got.pcm, f.pcm);
+
+    const auto ctrl = roundtrip(AudioControl{false});
+    EXPECT_FALSE(ctrl.enabled);
+
+    // Invalid AudioConfig (0 Hz or 24-bit) is rejected.
+    const auto bad = encode(AudioConfig{0, 2, 16, true});
+    EXPECT_FALSE(decode<AudioConfig>(std::span<const uint8_t>(bad).subspan(kHeaderSize)));
+}

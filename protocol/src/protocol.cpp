@@ -325,6 +325,36 @@ bool MoveWindowResult::read(ByteReader& r) {
     return r.ok();
 }
 
+void AudioConfig::write(ByteWriter& w) const {
+    w.u32(sample_rate);
+    w.u8(channels);
+    w.u8(bits_per_sample);
+    w.boolean(active);
+}
+bool AudioConfig::read(ByteReader& r) {
+    sample_rate = r.u32();
+    channels = r.u8();
+    bits_per_sample = r.u8();
+    active = r.boolean();
+    return r.ok() && sample_rate > 0 && (channels == 1 || channels == 2) && bits_per_sample == 16;
+}
+
+void AudioFrame::write(ByteWriter& w) const {
+    w.u64(timestamp_us);
+    w.blob(pcm);
+}
+bool AudioFrame::read(ByteReader& r) {
+    timestamp_us = r.u64();
+    pcm = r.blob();
+    return r.ok();
+}
+
+void AudioControl::write(ByteWriter& w) const { w.boolean(enabled); }
+bool AudioControl::read(ByteReader& r) {
+    enabled = r.boolean();
+    return r.ok();
+}
+
 // ---------------------------------------------------------------- FrameParser
 
 void FrameParser::feed(const uint8_t* data, size_t n) {
@@ -385,6 +415,9 @@ const char* to_string(MsgType t) {
         case MsgType::WindowList: return "WindowList";
         case MsgType::MoveWindow: return "MoveWindow";
         case MsgType::MoveWindowResult: return "MoveWindowResult";
+        case MsgType::AudioConfig: return "AudioConfig";
+        case MsgType::AudioFrame: return "AudioFrame";
+        case MsgType::AudioControl: return "AudioControl";
     }
     return "Unknown";
 }

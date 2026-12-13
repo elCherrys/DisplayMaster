@@ -10,6 +10,7 @@
 #include <string>
 #include <thread>
 
+#include "audio_player.h"
 #include "decoder.h"
 #include "dm/noise.h"
 #include "dm/protocol.h"
@@ -46,6 +47,9 @@ public:
     // Replies to WindowListRequest / MoveWindow.
     virtual void on_window_list(const proto::WindowList& list) = 0;
     virtual void on_move_result(const proto::MoveWindowResult& result) = 0;
+    // Fallback audio callbacks when native AAudio is unavailable (Android 7.x / API 24-25).
+    virtual void on_audio_config(const proto::AudioConfig& cfg) = 0;
+    virtual void on_audio_frame(const std::vector<uint8_t>& pcm) = 0;
 };
 
 class Client {
@@ -63,6 +67,7 @@ public:
 
     // Surface lifecycle from the UI (nullptr when destroyed). Takes ownership of one reference.
     void set_surface(ANativeWindow* window);
+    void set_audio_enabled(bool enabled);
 
     template <typename T>
     void send(const T& msg) {
@@ -111,6 +116,11 @@ private:
     proto::VideoConfig config_;
     bool have_config_ = false;
     uint16_t sdk_int_ = 0;
+
+    std::mutex audio_mu_;
+    AudioPlayer audio_player_;
+    bool audio_enabled_ = true;
+    bool audio_fallback_ = false;
 
     // Stats (receive thread only).
     uint64_t stats_start_us_ = 0, last_ping_us_ = 0;
