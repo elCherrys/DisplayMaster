@@ -482,17 +482,14 @@ void AudioHub::run() {
         std::string ep_name;
         ComPtr<IMMDevice> dev = pick_endpoint(enumerator.Get(), mode, pref_id, ep_name);
         if (!dev) {
+            bool was_streaming = false;
             {
                 std::lock_guard lock(mu_);
-                if (streaming_) {
-                    streaming_ = false;
-                    active_endpoint_name_.clear();
-                    lock.unlock();
-                    broadcast_config(proto::AudioConfig{kTargetRate, kTargetChannels, kTargetBits, false});
-                } else {
-                    active_endpoint_name_.clear();
-                }
+                was_streaming = streaming_;
+                streaming_ = false;
+                active_endpoint_name_.clear();
             }
+            if (was_streaming) broadcast_config(proto::AudioConfig{kTargetRate, kTargetChannels, kTargetBits, false});
             WaitForSingleObject(wake_event_.get(), 1000);
             continue;
         }
