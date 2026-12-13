@@ -1,11 +1,12 @@
 #include "audio/audio_hub.h"
 
 #include <initguid.h>
+#include <propkeydef.h>
 #include <audioclient.h>
-#include <functiondiscoverykeys_devpkey.h>
 #include <ksmedia.h>
 #include <mmdeviceapi.h>
-#include <propidl.h>
+#include <propsys.h>
+#include <functiondiscoverykeys_devpkey.h>
 
 #include <algorithm>
 #include <atomic>
@@ -522,7 +523,6 @@ void AudioHub::run() {
         uint32_t src_rate = kTargetRate;
         uint16_t src_channels = kTargetChannels;
         bool src_is_float = false;
-        uint16_t src_block_align = target_wf.nBlockAlign;
 
         if (FAILED(hr)) {
             using_autoconvert = false;
@@ -531,7 +531,6 @@ void AudioHub::run() {
             if (SUCCEEDED(hr) && mix) {
                 src_rate = mix->nSamplesPerSec;
                 src_channels = mix->nChannels;
-                src_block_align = mix->nBlockAlign;
                 src_is_float = is_float_format(mix);
                 if (!src_is_float && !is_pcm16_format(mix)) {
                     DM_LOGW("Audio: unsupported mix format on \"%s\" (tag=%u, bits=%u)", ep_name.c_str(),
