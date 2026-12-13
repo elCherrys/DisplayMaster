@@ -19,7 +19,7 @@ std::wstring lower(std::wstring s) {
     return s;
 }
 
-bool create_device_node(const wchar_t* label, const wchar_t* hardware_id, const std::wstring& inf) {
+bool create_device_node(const char* label, const wchar_t* hardware_id, const std::wstring& inf) {
     GUID class_guid;
     wchar_t class_name[MAX_CLASS_NAME_LEN];
     if (!SetupDiGetINFClassW(inf.c_str(), &class_guid, class_name, MAX_CLASS_NAME_LEN, nullptr)) {
