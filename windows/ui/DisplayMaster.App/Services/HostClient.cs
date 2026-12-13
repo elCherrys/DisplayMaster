@@ -28,13 +28,14 @@ public sealed record HostInfo(
     List<string> Addresses, List<string> AdbReady, List<string> AdbUnauthorized, PenCurve? Pen,
     string? ApkPath = null, StreamSettings? Stream = null,
     bool WindowHotkey = true, bool WindowHotkeyActive = false, bool AdbAutoInstall = true,
-    bool Vad = false, AudioSettings? Audio = null);
+    bool Vad = false, AudioSettings? Audio = null,
+    string VadState = "not_installed", bool SecureBoot = false);
 
 public sealed record AudioEndpoint(string Id, string Name, bool Virtual, bool Default);
 
 public sealed record AudioSettings(
     string Mode, string EndpointId, string Endpoint, bool Streaming, bool VirtualAvailable, bool Locked,
-    List<AudioEndpoint>? Endpoints = null);
+    List<AudioEndpoint>? Endpoints = null, bool AutoSwitch = false);
 
 /// <summary>Picture settings. BitrateKbps 0 = automatic; Locked = set by engine command-line flags.</summary>
 public sealed record StreamSettings(string Codec, int BitrateKbps, int MaxFps, double Scale, bool Locked);
@@ -116,8 +117,10 @@ public sealed class HostClient : IDisposable
         RequestAsync(string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"{{\"cmd\":\"set_pen\",\"min\":{min:0.###},\"max\":{max:0.###},\"gamma\":{gamma:0.###}}}"));
 
-    public Task<bool> SetAudioAsync(string mode, string endpointId = "") =>
-        SendAsync($"{{\"cmd\":\"set_audio\",\"mode\":{JsonSerializer.Serialize(mode)},\"endpoint_id\":{JsonSerializer.Serialize(endpointId)}}}");
+    public Task<bool> SetAudioAsync(string mode, string endpointId = "", bool autoSwitch = false) =>
+        SendAsync($"{{\"cmd\":\"set_audio\",\"mode\":{JsonSerializer.Serialize(mode)},\"endpoint_id\":{JsonSerializer.Serialize(endpointId)},\"auto_switch\":{Bool(autoSwitch)}}}");
+
+    public Task<bool> UninstallVadAsync() => SendAsync("{\"cmd\":\"uninstall_vad\"}");
 
     /// <summary>False if the engine didn't get the request (not running, still starting).</summary>
     private async Task<bool> SendAsync(string request) => await RequestAsync(request) is not null;

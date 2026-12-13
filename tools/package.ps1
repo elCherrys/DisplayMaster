@@ -9,7 +9,7 @@
 #     driver\                                                    virtual display driver (signed, MIT)
 #     setup\setup-helpers.ps1                                    used by the installer
 #
-# Usage: powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Version 0.2.0] [-SkipAndroid] [-DebugAndroid] [-Publish] [-Signing <dir>]
+# Usage: powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Version 0.2.1] [-SkipAndroid] [-DebugAndroid] [-Publish] [-Signing <dir>]
 #   -Publish       also creates GitHub release v<Version> with the installer (needs `gh auth login`).
 #                  Installed apps find it through their update check (Services\UpdateService.cs).
 #   -DebugAndroid  bundles the Gradle release APK signed with the debug key instead of requiring -Signing.
@@ -17,7 +17,7 @@
 #                  see docs\android-signing.md). Without it, use -SkipAndroid or -DebugAndroid.
 param(
     [string] $Out = (Join-Path $PSScriptRoot '..\dist\DisplayMaster'),
-    [string] $Version = '0.2.0',
+    [string] $Version = '0.2.1',
     [switch] $SkipAndroid,
     [switch] $DebugAndroid,
     [switch] $SkipSmokeTest,

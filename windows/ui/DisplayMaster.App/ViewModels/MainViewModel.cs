@@ -192,7 +192,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 UsbDevicesText = h.AdbReady.Count > 0 ? string.Join(", ", h.AdbReady) : Loc.S("Usb_None");
                 if (h.Pen is { } pen) Pen.Load(pen);
                 if (h.Stream is { } stream) Settings.Load(stream);
-                if (h.Audio is { } audio) Settings.LoadAudio(audio, h.Vad);
+                if (h.Audio is { } audio) Settings.LoadAudio(audio, h.VadState, h.SecureBoot);
                 Settings.LoadWindowHotkey(h.WindowHotkey, h.WindowHotkeyActive);
                 Settings.LoadAdbAutoInstall(h.AdbAutoInstall);
             }

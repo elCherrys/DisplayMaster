@@ -8,10 +8,18 @@
 using namespace dm;
 
 TEST(AudioHelpers, ModeRoundtrip) {
-    for (auto m : {AudioMode::Auto, AudioMode::Virtual, AudioMode::Default, AudioMode::Off}) {
+    for (auto m : {AudioMode::Virtual, AudioMode::Default, AudioMode::Off}) {
         EXPECT_EQ(audio_mode_from_name(audio_mode_name(m)), m);
     }
-    EXPECT_EQ(audio_mode_from_name("unknown"), AudioMode::Auto);
+    EXPECT_EQ(audio_mode_from_name("auto"), AudioMode::Virtual);
+    EXPECT_EQ(audio_mode_from_name("unknown"), AudioMode::Virtual);
+}
+
+TEST(AudioHelpers, RecognizesWhqlVirtualSpeakers) {
+    EXPECT_TRUE(audio_detail::is_virtual_audio_device("CABLE Input (VB-Audio Virtual Cable)", "CABLE Input", ""));
+    EXPECT_TRUE(audio_detail::is_virtual_audio_device("Speakers (Steam Streaming Speakers)", "", ""));
+    EXPECT_TRUE(audio_detail::is_virtual_audio_device("Speakers (Virtual Audio Driver by MTT)", "", ""));
+    EXPECT_FALSE(audio_detail::is_virtual_audio_device("Speakers (Realtek(R) Audio)", "Realtek High Definition Audio", ""));
 }
 
 TEST(AudioHelpers, FloatToS16ClampsAndScales) {

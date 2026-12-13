@@ -18,7 +18,8 @@
 | `{"cmd":"forget_device","device_id":"…"}` | `{"ok":true}` |
 | `{"cmd":"set_window_hotkey","enabled":true}` | `{"ok":true}` or `{"ok":false,"error":"shortcut in use by another app"}` — Ctrl+Alt+Win+→ sends the active window to the extending devices in turn, then back; persisted |
 | `{"cmd":"set_adb_auto_install","enabled":true}` | `{"ok":true}` — whether the bundled Android app is installed/updated when a USB device is plugged in; persisted |
-| `{"cmd":"set_audio","mode":"auto","endpoint_id":""}` | `{"ok":true}` — audio forwarding mode (`auto`, `virtual`, `default`, `off`) and optional endpoint id; persisted |
+| `{"cmd":"set_audio","mode":"virtual","endpoint_id":"","auto_switch":false}` | `{"ok":true}` — audio forwarding mode (`virtual`, `default`, `off`), optional endpoint id, and auto-switch default output; persisted |
+| `{"cmd":"uninstall_vad"}` | `{"ok":true}` — removes an unsigned VirtualAudioDriver device node if installed |
 | `{"cmd":"shutdown"}` | `{"ok":true}`, then the engine exits |
 
 Unknown commands return `{"ok":false,"error":"unknown command"}`.

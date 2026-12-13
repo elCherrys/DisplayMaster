@@ -134,9 +134,10 @@ Host::Host(const HostOptions& opts) : opts_(opts), vdm_(std::make_unique<MttVddP
     opts_.audio = &audio_;
     {
         const AudioMode mode = opts_.force_audio_mode.value_or(
-            audio_mode_from_name(config_.get_string("audio_mode", "auto")));
+            audio_mode_from_name(config_.get_string("audio_mode", "virtual")));
         const std::string ep = opts_.force_audio_mode ? std::string() : config_.get_string("audio_endpoint", "");
-        audio_.set_config(mode, ep);
+        const bool auto_switch = opts_.force_audio_mode ? false : config_.get_bool("audio_auto_switch", false);
+        audio_.set_config(mode, ep, auto_switch);
     }
     opts_.placement_for = [this](const std::string& device_id) {
         return placement_from_name(config_.get_string("place." + device_id, "right")).value_or(Placement::Right);
@@ -378,12 +379,19 @@ std::string Host::handle_control(const std::string& request) {
     }
     if (cmd == "set_audio") {
         if (opts_.force_audio_mode) return error_json("set on the engine command line");
-        const auto mode = audio_mode_from_name(json::get_string(request, "mode").value_or("auto"));
+        const auto mode = audio_mode_from_name(json::get_string(request, "mode").value_or("virtual"));
         const auto ep = json::get_string(request, "endpoint_id").value_or("");
+        const bool auto_switch = json::get_bool(request, "auto_switch")
+                                     .value_or(config_.get_bool("audio_auto_switch", false));
         config_.set_string("audio_mode", audio_mode_name(mode));
         config_.set_string("audio_endpoint", ep);
-        audio_.set_config(mode, ep);
-        DM_LOGI("Audio settings: mode=%s", audio_mode_name(mode));
+        config_.set_bool("audio_auto_switch", auto_switch);
+        audio_.set_config(mode, ep, auto_switch);
+        DM_LOGI("Audio settings: mode=%s auto_switch=%d", audio_mode_name(mode), auto_switch ? 1 : 0);
+        return ok_json();
+    }
+    if (cmd == "uninstall_vad") {
+        setup::uninstall_vad();
         return ok_json();
     }
     if (cmd == "shutdown") {
@@ -433,6 +441,8 @@ std::string Host::status_json() {
     w.field("elevated", is_elevated())
         .field("vdd", vdm_.available())
         .field("vad", vad_ok)
+        .field("vad_state", setup::vad_state_name())
+        .field("secure_boot", setup::is_secure_boot_enabled())
         .field("adb", !adb_.adb_path().empty());
     w.key("audio")
         .begin_object()
@@ -441,6 +451,7 @@ std::string Host::status_json() {
         .field("endpoint", audio_st.endpoint_name)
         .field("streaming", audio_st.streaming)
         .field("virtual_available", audio_st.virtual_available)
+        .field("auto_switch", audio_st.auto_switch)
         .field("locked", opts_.force_audio_mode.has_value());
     w.key("endpoints").begin_array();
     for (const auto& ep : audio_eps) {

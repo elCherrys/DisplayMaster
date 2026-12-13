@@ -96,12 +96,21 @@
                             <TextBlock x:Uid="SettingsPage_29" Style="{StaticResource SubtitleTextBlockStyle}" />
                         </StackPanel>
 
+                        <InfoBar x:Uid="SettingsPage_34"
+                            IsClosable="False"
+                            IsOpen="{x:Bind Settings.ShowBlockedVadWarning, Mode=OneWay}"
+                            Severity="Warning">
+                            <InfoBar.ActionButton>
+                                <Button x:Uid="SettingsPage_35" Command="{x:Bind Settings.UninstallVadCommand}" />
+                            </InfoBar.ActionButton>
+                        </InfoBar>
+
                         <InfoBar x:Uid="SettingsPage_30"
                             IsClosable="False"
                             IsOpen="{x:Bind Settings.ShowMissingVadWarning, Mode=OneWay}"
-                            Severity="Warning">
+                            Severity="Informational">
                             <InfoBar.ActionButton>
-                                <HyperlinkButton x:Uid="DevicesPage_5" NavigateUri="https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases" />
+                                <HyperlinkButton x:Uid="SettingsPage_36" NavigateUri="https://vb-audio.com/Cable/" />
                             </InfoBar.ActionButton>
                         </InfoBar>
 
@@ -116,6 +125,32 @@
                             </StackPanel>
                             <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{x:Bind Settings.CanEditAudio, Mode=OneWay}"
                                       ItemsSource="{x:Bind Settings.AudioModes}" SelectedItem="{x:Bind Settings.AudioMode, Mode=TwoWay}" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="24">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="300" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock x:Uid="SettingsPage_37" />
+                                <TextBlock x:Uid="SettingsPage_38" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{x:Bind Settings.CanSelectAudioEndpoint, Mode=OneWay}"
+                                      ItemsSource="{x:Bind Settings.AudioEndpoints}" SelectedItem="{x:Bind Settings.AudioEndpoint, Mode=TwoWay}" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="24">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock x:Uid="SettingsPage_39" />
+                                <TextBlock x:Uid="SettingsPage_40" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1" IsEnabled="{x:Bind Settings.CanSelectAudioEndpoint, Mode=OneWay}"
+                                          IsOn="{x:Bind Settings.AudioAutoSwitch, Mode=TwoWay}" />
                         </Grid>
 
                         <Grid ColumnSpacing="16">

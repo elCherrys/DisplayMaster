@@ -5,7 +5,7 @@
 ; Language: asked at the start (preselected from Windows' display language); /LANG=de picks one.
 
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.2.1"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\dist\DisplayMaster"
@@ -55,7 +55,7 @@ Name: "zh_CN"; MessagesFile: "compiler:Languages\ChineseSimplified.isl,lang\zh_C
 
 [Tasks]
 Name: "vdd"; Description: "{cm:TaskVdd}"; GroupDescription: "{cm:ComponentsGroup}"
-Name: "vad"; Description: "{cm:TaskVad}"; GroupDescription: "{cm:ComponentsGroup}"
+Name: "vad"; Description: "{cm:TaskVad}"; GroupDescription: "{cm:ComponentsGroup}"; Flags: unchecked
 Name: "firewall"; Description: "{cm:TaskFirewall}"; GroupDescription: "{cm:ComponentsGroup}"
 
 [Files]

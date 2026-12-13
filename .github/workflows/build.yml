@@ -8,13 +8,13 @@ on:
       version:
         description: "Release version (x.y.z)"
         required: false
-        default: "0.2.0"
+        default: "0.2.1"
 
 jobs:
   build:
     runs-on: windows-latest
     env:
-      DM_VERSION: ${{ inputs.version || '0.2.0' }}
+      DM_VERSION: ${{ inputs.version || '0.2.1' }}
 
     steps:
       - name: Checkout

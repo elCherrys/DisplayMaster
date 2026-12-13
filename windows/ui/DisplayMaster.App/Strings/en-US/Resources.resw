@@ -630,25 +630,55 @@
     <value>Audio</value>
   </data>
   <data name="SettingsPage_30.Title" xml:space="preserve">
-    <value>Virtual audio driver isn't installed</value>
+    <value>No virtual speaker detected</value>
   </data>
   <data name="SettingsPage_30.Message" xml:space="preserve">
-    <value>Install the virtual audio driver to create a separate speaker device for DisplayMaster, or switch Audio source to PC default speakers.</value>
+    <value>Windows Secure Boot requires a WHQL-signed virtual speaker (such as VB-Audio Virtual Cable or Steam Streaming Speakers). Install one or select any playback device below.</value>
   </data>
   <data name="SettingsPage_31.Text" xml:space="preserve">
     <value>Audio source</value>
   </data>
   <data name="SettingsPage_32.Text" xml:space="preserve">
-    <value>Use the virtual speaker to keep tablet audio separate in Extend mode by assigning specific apps in Windows Sound Mixer.</value>
+    <value>Use a virtual speaker to keep tablet audio separate (never mirrors PC speakers unless you choose PC default speakers).</value>
   </data>
   <data name="SettingsPage_33.Content" xml:space="preserve">
     <value>Windows Sound Mixer</value>
   </data>
-  <data name="AudioMode_Auto" xml:space="preserve">
-    <value>Automatic (virtual speaker if installed)</value>
+  <data name="SettingsPage_34.Title" xml:space="preserve">
+    <value>Unsigned virtual audio driver was blocked by Windows</value>
+  </data>
+  <data name="SettingsPage_34.Message" xml:space="preserve">
+    <value>Secure Boot blocks non-WHQL kernel audio drivers. Remove the blocked driver and use a WHQL-signed virtual speaker such as VB-Audio Virtual Cable instead.</value>
+  </data>
+  <data name="SettingsPage_35.Content" xml:space="preserve">
+    <value>Remove blocked driver</value>
+  </data>
+  <data name="SettingsPage_36.Content" xml:space="preserve">
+    <value>Get VB-Audio Virtual Cable</value>
+  </data>
+  <data name="SettingsPage_37.Text" xml:space="preserve">
+    <value>Playback device</value>
+  </data>
+  <data name="SettingsPage_38.Text" xml:space="preserve">
+    <value>Choose which Windows playback device DisplayMaster captures in virtual speaker mode.</value>
+  </data>
+  <data name="SettingsPage_39.Text" xml:space="preserve">
+    <value>Switch Windows default audio while connected</value>
+  </data>
+  <data name="SettingsPage_40.Text" xml:space="preserve">
+    <value>Automatically route Windows audio to the virtual speaker on connect (like plugging in monitor speakers) and restore your PC speakers on disconnect.</value>
+  </data>
+  <data name="AudioEndpoint_Auto" xml:space="preserve">
+    <value>Auto-detect virtual speaker</value>
+  </data>
+  <data name="AudioEndpoint_VirtualTag" xml:space="preserve">
+    <value>Virtual</value>
+  </data>
+  <data name="AudioEndpoint_DefaultTag" xml:space="preserve">
+    <value>Default</value>
   </data>
   <data name="AudioMode_Virtual" xml:space="preserve">
-    <value>Virtual speaker only (separate audio)</value>
+    <value>Virtual speaker (separate audio)</value>
   </data>
   <data name="AudioMode_Default" xml:space="preserve">
     <value>PC default speakers (mirror audio)</value>
@@ -659,8 +689,11 @@
   <data name="AudioStatus_Off" xml:space="preserve">
     <value>Audio forwarding is off.</value>
   </data>
+  <data name="AudioStatus_NoVirtual" xml:space="preserve">
+    <value>No virtual speaker active (PC speakers will not be mirrored).</value>
+  </data>
   <data name="AudioStatus_Idle" xml:space="preserve">
-    <value>Waiting for a connected device (or matching audio endpoint).</value>
+    <value>Waiting for a connected device.</value>
   </data>
   <data name="AudioStatus_Capturing" xml:space="preserve">
     <value>Capturing: {0}</value>

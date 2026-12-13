@@ -27,19 +27,17 @@ namespace dm {
 
 const char* audio_mode_name(AudioMode m) {
     switch (m) {
-        case AudioMode::Auto: return "auto";
         case AudioMode::Virtual: return "virtual";
         case AudioMode::Default: return "default";
         case AudioMode::Off: return "off";
     }
-    return "auto";
+    return "virtual";
 }
 
 AudioMode audio_mode_from_name(const std::string& s) {
-    if (s == "virtual") return AudioMode::Virtual;
     if (s == "default") return AudioMode::Default;
     if (s == "off") return AudioMode::Off;
-    return AudioMode::Auto;
+    return AudioMode::Virtual;  // includes legacy "auto" -> never silently mirror PC speakers
 }
 
 namespace audio_detail {
@@ -104,6 +102,23 @@ bool is_silent_s16(const int16_t* samples, size_t sample_count) {
     return true;
 }
 
+bool is_virtual_audio_device(const std::string& friendly, const std::string& desc, const std::string& iface_name) {
+    auto lower_ascii_local = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+    for (const auto* s : {&friendly, &desc, &iface_name}) {
+        const auto l = lower_ascii_local(*s);
+        if (l.find("virtual audio driver") != std::string::npos || l.find("vb-audio") != std::string::npos ||
+            l.find("cable input") != std::string::npos || l.find("steam streaming speakers") != std::string::npos ||
+            l.find("voicemeeter") != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace audio_detail
 
 namespace {
@@ -134,6 +149,53 @@ public:
 private:
     bool owns_ = false;
 };
+
+// Undocumented COM interface used by Windows Sound Control Panel & EarTrumpet to switch the
+// default playback device while a virtual display/speaker session is active.
+DEFINE_GUID(CLSID_CPolicyConfigClient, 0x870af99c, 0x171d, 0x4f9e, 0xaf, 0x0d, 0xe6, 0x3d, 0xf4, 0x0c, 0x2b, 0xc9);
+DEFINE_GUID(IID_IPolicyConfig, 0xf8679f50, 0x850a, 0x41cf, 0x9c, 0x72, 0x43, 0x0f, 0x29, 0x02, 0x90, 0xc8);
+
+MIDL_INTERFACE("f8679f50-850a-41cf-9c72-430f290290c8")
+IPolicyConfig : public IUnknown {
+public:
+    virtual HRESULT STDMETHODCALLTYPE GetMixFormat(PCWSTR, WAVEFORMATEX**) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetDeviceFormat(PCWSTR, bool, WAVEFORMATEX**) = 0;
+    virtual HRESULT STDMETHODCALLTYPE ResetDeviceFormat(PCWSTR) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetDeviceFormat(PCWSTR, WAVEFORMATEX*, WAVEFORMATEX*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetProcessingPeriod(PCWSTR, bool, PINT64, PINT64) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetProcessingPeriod(PCWSTR, PINT64) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetShareMode(PCWSTR, void*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetShareMode(PCWSTR, void*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetPropertyValue(PCWSTR, const PROPERTYKEY&, PROPVARIANT*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetPropertyValue(PCWSTR, const PROPERTYKEY&, PROPVARIANT*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetDefaultEndpoint(PCWSTR wszDeviceId, ERole eRole) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetEndpointVisibility(PCWSTR, bool) = 0;
+};
+
+bool set_default_playback_endpoint(const std::string& device_id) {
+    if (device_id.empty()) return false;
+    ComPtr<IPolicyConfig> cfg;
+    if (FAILED(CoCreateInstance(CLSID_CPolicyConfigClient, nullptr, CLSCTX_INPROC_SERVER, IID_IPolicyConfig,
+                                reinterpret_cast<void**>(cfg.GetAddressOf())))) {
+        return false;
+    }
+    const std::wstring w = to_wide(device_id);
+    const HRESULT hr0 = cfg->SetDefaultEndpoint(w.c_str(), eConsole);
+    const HRESULT hr1 = cfg->SetDefaultEndpoint(w.c_str(), eMultimedia);
+    const HRESULT hr2 = cfg->SetDefaultEndpoint(w.c_str(), eCommunications);
+    return SUCCEEDED(hr0) && SUCCEEDED(hr1) && SUCCEEDED(hr2);
+}
+
+std::string default_playback_endpoint_id(IMMDeviceEnumerator* enumerator) {
+    if (!enumerator) return {};
+    ComPtr<IMMDevice> def_dev;
+    if (FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &def_dev)) || !def_dev) return {};
+    LPWSTR wid = nullptr;
+    if (FAILED(def_dev->GetId(&wid)) || !wid) return {};
+    std::string id = to_utf8(wid);
+    CoTaskMemFree(wid);
+    return id;
+}
 
 std::string prop_string(IPropertyStore* props, const PROPERTYKEY& key) {
     if (!props) return {};
@@ -187,7 +249,7 @@ std::vector<AudioEndpointInfo> enumerate_endpoints_com(IMMDeviceEnumerator* enum
             const std::string desc = prop_string(props.Get(), PKEY_Device_DeviceDesc);
             const std::string iface_name = prop_string(props.Get(), PKEY_DeviceInterface_FriendlyName);
             info.name = friendly.empty() ? desc : friendly;
-            info.is_virtual = is_virtual_audio_device(friendly, desc, iface_name);
+            info.is_virtual = audio_detail::is_virtual_audio_device(friendly, desc, iface_name);
         }
         if (info.name.empty()) info.name = info.id;
         out.push_back(std::move(info));
@@ -285,7 +347,7 @@ ComPtr<IMMDevice> pick_endpoint(IMMDeviceEnumerator* enumerator, AudioMode mode,
             }
         }
     }
-    if (chosen_id.empty() && (mode == AudioMode::Virtual || mode == AudioMode::Auto)) {
+    if (chosen_id.empty() && mode == AudioMode::Virtual) {
         for (const auto& ep : endpoints) {
             if (ep.is_virtual) {
                 chosen_id = ep.id;
@@ -294,7 +356,7 @@ ComPtr<IMMDevice> pick_endpoint(IMMDeviceEnumerator* enumerator, AudioMode mode,
             }
         }
     }
-    if (chosen_id.empty() && (mode == AudioMode::Default || mode == AudioMode::Auto)) {
+    if (chosen_id.empty() && mode == AudioMode::Default) {
         for (const auto& ep : endpoints) {
             if (ep.is_default) {
                 chosen_id = ep.id;
@@ -329,12 +391,13 @@ AudioHub::~AudioHub() {
     stop_thread();
 }
 
-void AudioHub::set_config(AudioMode mode, std::string endpoint_id) {
+void AudioHub::set_config(AudioMode mode, std::string endpoint_id, bool auto_switch_default) {
     {
         std::lock_guard lock(mu_);
-        if (mode_ == mode && endpoint_id_ == endpoint_id) return;
+        if (mode_ == mode && endpoint_id_ == endpoint_id && auto_switch_ == auto_switch_default) return;
         mode_ = mode;
         endpoint_id_ = std::move(endpoint_id);
+        auto_switch_ = auto_switch_default;
         config_dirty_ = true;
     }
     if (wake_event_.valid()) SetEvent(wake_event_.get());
@@ -349,6 +412,7 @@ AudioStatus AudioHub::status() const {
         st.endpoint_id = endpoint_id_;
         st.endpoint_name = active_endpoint_name_;
         st.streaming = streaming_;
+        st.auto_switch = auto_switch_;
     }
     for (const auto& ep : list_audio_endpoints()) {
         if (ep.is_virtual) {
@@ -445,10 +509,18 @@ void AudioHub::run() {
     std::vector<int16_t> converted;
     std::vector<uint8_t> pending;
     pending.reserve(kChunkBytes * 4);
+    std::string saved_default_id;
+    auto restore_default = [&] {
+        if (saved_default_id.empty()) return;
+        if (set_default_playback_endpoint(saved_default_id))
+            DM_LOGI("Audio: restored default playback device");
+        saved_default_id.clear();
+    };
 
     for (;;) {
         AudioMode mode = AudioMode::Off;
         std::string pref_id;
+        bool auto_switch = false;
         bool has_consumers = false;
         {
             std::lock_guard lock(sub_mu_);
@@ -462,10 +534,14 @@ void AudioHub::run() {
                     streaming_ = false;
                     active_endpoint_name_.clear();
                     lock.unlock();
+                    restore_default();
                     broadcast_config(proto::AudioConfig{kTargetRate, kTargetChannels, kTargetBits, false});
                     lock.lock();
                 } else {
                     active_endpoint_name_.clear();
+                    lock.unlock();
+                    restore_default();
+                    lock.lock();
                 }
                 cv_.wait_for(lock, std::chrono::milliseconds(250), [&] {
                     std::lock_guard sl(sub_mu_);
@@ -475,13 +551,16 @@ void AudioHub::run() {
             }
             mode = mode_;
             pref_id = endpoint_id_;
+            auto_switch = auto_switch_;
             config_dirty_ = false;
         }
         notifier->take_changed();
+        if (!auto_switch || mode == AudioMode::Default) restore_default();
 
         std::string ep_name;
         ComPtr<IMMDevice> dev = pick_endpoint(enumerator.Get(), mode, pref_id, ep_name);
         if (!dev) {
+            restore_default();
             bool was_streaming = false;
             {
                 std::lock_guard lock(mu_);
@@ -492,6 +571,16 @@ void AudioHub::run() {
             if (was_streaming) broadcast_config(proto::AudioConfig{kTargetRate, kTargetChannels, kTargetBits, false});
             WaitForSingleObject(wake_event_.get(), 1000);
             continue;
+        }
+
+        const std::string chosen_id = device_id_utf8(dev.Get());
+        if (auto_switch && mode == AudioMode::Virtual && !chosen_id.empty()) {
+            const std::string cur_def = default_playback_endpoint_id(enumerator.Get());
+            if (!cur_def.empty() && cur_def != chosen_id) {
+                if (saved_default_id.empty()) saved_default_id = cur_def;
+                if (set_default_playback_endpoint(chosen_id))
+                    DM_LOGI("Audio: switched default playback device to \"%s\"", ep_name.c_str());
+            }
         }
 
         ComPtr<IAudioClient> client;
@@ -633,6 +722,7 @@ void AudioHub::run() {
         client->Stop();
     }
 
+    restore_default();
     enumerator->UnregisterEndpointNotificationCallback(notifier.Get());
 }
 

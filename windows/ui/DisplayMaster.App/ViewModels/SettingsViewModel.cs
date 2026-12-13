@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -43,11 +44,13 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public IReadOnlyList<Choice<string>> AudioModes { get; } =
     [
-        new("auto", Loc.S("AudioMode_Auto")),
         new("virtual", Loc.S("AudioMode_Virtual")),
         new("default", Loc.S("AudioMode_Default")),
         new("off", Loc.S("AudioMode_Off")),
     ];
+
+    public ObservableCollection<Choice<string>> AudioEndpoints { get; } = new();
+    private string _endpointSig = "";
 
     [ObservableProperty] public partial bool AutoBitrate { get; set; } = true;
     /// <summary>Fixed bitrate in Mbit/s when <see cref="AutoBitrate"/> is off.</summary>
@@ -59,9 +62,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] public partial bool Locked { get; set; }
 
     [ObservableProperty] public partial Choice<string>? AudioMode { get; set; }
+    [ObservableProperty] public partial Choice<string>? AudioEndpoint { get; set; }
+    [ObservableProperty] public partial bool AudioAutoSwitch { get; set; }
     [ObservableProperty] public partial bool AudioLocked { get; set; }
-    [ObservableProperty] public partial bool VadInstalled { get; set; } = true;
+    [ObservableProperty] public partial bool VirtualAudioAvailable { get; set; } = true;
     [ObservableProperty] public partial bool ShowMissingVadWarning { get; set; }
+    [ObservableProperty] public partial bool ShowBlockedVadWarning { get; set; }
     [ObservableProperty] public partial string AudioStatusText { get; set; } = "";
 
     /// <summary>The engine's send-window-to-device shortcut (Ctrl+Alt+Win+Right).</summary>
@@ -78,6 +84,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public bool CanEdit => !Locked;
     public bool CanEditAudio => !AudioLocked;
+    public bool CanSelectAudioEndpoint => !AudioLocked && AudioMode?.Value == "virtual";
     public string BitrateText => $"{BitrateMbps:0} Mbit/s";
     public string VersionText => Loc.F("About_Version", UpdateService.CurrentVersion.ToString(3));
 
@@ -99,6 +106,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         Scale = Scales[0];
         Codec = Codecs[0];
         AudioMode = AudioModes[0];
+        var autoChoice = new Choice<string>("", Loc.S("AudioEndpoint_Auto"));
+        AudioEndpoints.Add(autoChoice);
+        AudioEndpoint = autoChoice;
         StartWithWindows = ReadAutostart();
         NotifyDevices = ReadAppSetting("NotifyDevices", 1) != 0;
         _applying = false;
@@ -137,29 +147,85 @@ public sealed partial class SettingsViewModel : ObservableObject
         _applying = false;
     }
 
-    public void LoadAudio(AudioSettings a, bool vadInstalled)
+    public void LoadAudio(AudioSettings a, string vadState, bool secureBoot)
     {
-        VadInstalled = vadInstalled || a.VirtualAvailable;
+        VirtualAudioAvailable = a.VirtualAvailable;
         AudioLocked = a.Locked;
         OnPropertyChanged(nameof(CanEditAudio));
+        OnPropertyChanged(nameof(CanSelectAudioEndpoint));
+
+        var eps = a.Endpoints ?? [];
+        var sig = string.Join("|", eps.Select(e => $"{e.Id}:{e.Name}:{e.Virtual}:{e.Default}"));
+        if (sig != _endpointSig)
+        {
+            _endpointSig = sig;
+            _applying = true;
+            var curId = AudioEndpoint?.Value ?? a.EndpointId;
+            AudioEndpoints.Clear();
+            AudioEndpoints.Add(new("", Loc.S("AudioEndpoint_Auto")));
+            foreach (var ep in eps)
+            {
+                var label = ep.Virtual ? $"{ep.Name} ({Loc.S("AudioEndpoint_VirtualTag")})"
+                    : ep.Default ? $"{ep.Name} ({Loc.S("AudioEndpoint_DefaultTag")})"
+                    : ep.Name;
+                AudioEndpoints.Add(new(ep.Id, label));
+            }
+            AudioEndpoint = AudioEndpoints.FirstOrDefault(c => c.Value == curId) ?? AudioEndpoints[0];
+            _applying = false;
+        }
+
+        ShowBlockedVadWarning = vadState is "blocked_secure_boot" or "failed";
+        var effectiveMode = _audioLoaded ? (AudioMode?.Value ?? a.Mode) : a.Mode;
+        var effectiveEp = _audioLoaded ? (AudioEndpoint?.Value ?? a.EndpointId) : a.EndpointId;
+        ShowMissingVadWarning = effectiveMode == "virtual" && !a.VirtualAvailable && string.IsNullOrEmpty(effectiveEp);
+
         AudioStatusText = a.Mode == "off"
             ? Loc.S("AudioStatus_Off")
             : !string.IsNullOrEmpty(a.Endpoint)
                 ? Loc.F("AudioStatus_Capturing", a.Endpoint)
-                : Loc.S("AudioStatus_Idle");
-        ShowMissingVadWarning = a.Mode == "virtual" && !VadInstalled;
+                : effectiveMode == "virtual" && !a.VirtualAvailable && string.IsNullOrEmpty(effectiveEp)
+                    ? Loc.S("AudioStatus_NoVirtual")
+                    : Loc.S("AudioStatus_Idle");
+
         if (_audioLoaded && !a.Locked) return;
         _audioLoaded = true;
         _applying = true;
-        AudioMode = AudioModes.FirstOrDefault(m => m.Value == a.Mode) ?? AudioModes[0];
+        AudioMode = AudioModes.FirstOrDefault(m => m.Value == (a.Mode == "auto" ? "virtual" : a.Mode)) ?? AudioModes[0];
+        AudioEndpoint = AudioEndpoints.FirstOrDefault(c => c.Value == a.EndpointId) ?? AudioEndpoints[0];
+        AudioAutoSwitch = a.AutoSwitch;
         _applying = false;
+        OnPropertyChanged(nameof(CanSelectAudioEndpoint));
     }
 
     partial void OnAudioModeChanged(Choice<string>? value)
     {
+        OnPropertyChanged(nameof(CanSelectAudioEndpoint));
         if (_applying || AudioLocked || value is null) return;
-        ShowMissingVadWarning = value.Value == "virtual" && !VadInstalled;
-        _ = _host.SetAudioAsync(value.Value);
+        ShowMissingVadWarning = value.Value == "virtual" && !VirtualAudioAvailable && string.IsNullOrEmpty(AudioEndpoint?.Value);
+        _ = SendAudioAsync();
+    }
+
+    partial void OnAudioEndpointChanged(Choice<string>? value)
+    {
+        if (_applying || AudioLocked || value is null) return;
+        ShowMissingVadWarning = AudioMode?.Value == "virtual" && !VirtualAudioAvailable && string.IsNullOrEmpty(value.Value);
+        _ = SendAudioAsync();
+    }
+
+    partial void OnAudioAutoSwitchChanged(bool value)
+    {
+        if (_applying || AudioLocked) return;
+        _ = SendAudioAsync();
+    }
+
+    private Task SendAudioAsync() =>
+        _host.SetAudioAsync(AudioMode?.Value ?? "virtual", AudioEndpoint?.Value ?? "", AudioAutoSwitch);
+
+    [RelayCommand]
+    private async Task UninstallVadAsync()
+    {
+        await _host.UninstallVadAsync();
+        ShowBlockedVadWarning = false;
     }
 
     [RelayCommand]
