@@ -15,6 +15,7 @@
 #include <d3d11.h>
 
 #include <cstdint>
+#include <mutex>
 #include <string>
 
 #include "core/win.h"
