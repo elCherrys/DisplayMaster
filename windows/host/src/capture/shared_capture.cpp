@@ -4,8 +4,25 @@
 #include <map>
 
 #include "core/log.h"
+#include "service/secure_desktop.h"
 
 namespace dm {
+
+const char* capture_method_name(CaptureMethod m) {
+    switch (m) {
+        case CaptureMethod::Auto: return "auto";
+        case CaptureMethod::Wgc: return "wgc";
+        case CaptureMethod::Dda: return "dda";
+    }
+    return "auto";
+}
+
+CaptureMethod capture_method_from_name(const std::string& s) {
+    if (s == "wgc") return CaptureMethod::Wgc;
+    if (s == "dda") return CaptureMethod::Dda;
+    return CaptureMethod::Auto;
+}
+
 namespace {
 
 std::mutex g_registry_mu;
@@ -21,7 +38,7 @@ ComPtr<ID3D11Texture2D> make_bgra(ID3D11Device* device, uint32_t w, uint32_t h) 
 
 }  // namespace
 
-std::shared_ptr<SharedCapture> SharedCapture::get(const std::wstring& gdi_name) {
+std::shared_ptr<SharedCapture> SharedCapture::get(const std::wstring& gdi_name, CaptureMethod method) {
     std::lock_guard lock(g_registry_mu);
     if (auto existing = g_registry[gdi_name].lock()) {
         std::lock_guard l(existing->mu_);
@@ -31,33 +48,46 @@ std::shared_ptr<SharedCapture> SharedCapture::get(const std::wstring& gdi_name) 
         if (FAILED(removed))
             DM_LOGW("GPU device of %s was removed (%s) - recreating it", to_utf8(gdi_name).c_str(),
                     hr_string(removed).c_str());
-        else if (!existing->lost_)
-            return existing;  // a lost one is replaced by a fresh duplication
+        else if (!existing->lost_ && existing->requested_method_ == method)
+            return existing;  // a lost or reconfigured one is replaced
     }
     auto sc = std::shared_ptr<SharedCapture>(new SharedCapture());
-    if (!sc->init(gdi_name)) return nullptr;
+    if (!sc->init(gdi_name, method)) return nullptr;
     g_registry[gdi_name] = sc;
     return sc;
 }
 
-bool SharedCapture::init(const std::wstring& gdi_name) {
+bool SharedCapture::init(const std::wstring& gdi_name, CaptureMethod method) {
     gdi_name_ = gdi_name;
-    if (!capture_.init(gdi_name)) return false;
-    desktop_ = make_bgra(capture_.device(), capture_.width(), capture_.height());
-    composed_ = make_bgra(capture_.device(), capture_.width(), capture_.height());
+    requested_method_ = method;
+    use_wgc_ = false;
+
+    const bool want_wgc = method == CaptureMethod::Auto || method == CaptureMethod::Wgc;
+    if (want_wgc && !is_secure_desktop_active() && WgcCapture::is_supported()) {
+        if (wgc_.init(gdi_name)) {
+            use_wgc_ = true;
+        } else {
+            DM_LOGW("WGC init failed for %s; falling back to DDA", to_utf8(gdi_name).c_str());
+        }
+    }
+    if (!use_wgc_ && !dda_.init(gdi_name)) return false;
+
+    desktop_ = make_bgra(device(), width(), height());
+    composed_ = make_bgra(device(), width(), height());
+    active_src_ = desktop_.Get();
     return desktop_ && composed_;
 }
 
 std::string SharedCapture::adapter_name() const {
-    return to_utf8(capture_.adapter_desc().Description);
+    return to_utf8((use_wgc_ ? wgc_.adapter_desc() : dda_.adapter_desc()).Description);
 }
 
 SharedCapture::Result SharedCapture::next(uint64_t& seen, uint32_t timeout_ms, ID3D11Texture2D* dst) {
     std::unique_lock lock(mu_);
     auto deliver = [&] {
         // Queued on the same immediate context as later captures, so the GPU finishes
-        // this copy before composed_ is overwritten.
-        capture_.context()->CopyResource(dst, composed_.Get());
+        // this copy before the source texture is overwritten.
+        context()->CopyResource(dst, active_src_ ? active_src_ : desktop_.Get());
         seen = version_;
         return Result::Frame;
     };
@@ -70,18 +100,59 @@ SharedCapture::Result SharedCapture::next(uint64_t& seen, uint32_t timeout_ms, I
     } else {
         capturing_ = true;
         lock.unlock();
-        const auto r = capture_.capture(timeout_ms, desktop_.Get());
+
         bool fresh = false;
-        if (r == DdaCapture::Result::Frame) have_desktop_ = true;
-        if ((r == DdaCapture::Result::Frame || r == DdaCapture::Result::Pointer) && have_desktop_) {
-            capture_.context()->CopyResource(composed_.Get(), desktop_.Get());
-            capture_.cursor().draw(composed_.Get(), capture_.width(), capture_.height());
-            fresh = true;
+        bool became_lost = false;
+        const bool secure = is_secure_desktop_active();
+
+        if (secure) {
+            in_secure_desktop_ = true;
+            const auto sr =
+                SecureDesktopClient::instance().capture_frame(gdi_name_, timeout_ms, device(), context(), desktop_.Get());
+            if (sr == SecureDesktopClient::FrameResult::Frame) {
+                have_desktop_ = true;
+                active_src_ = desktop_.Get();
+                fresh = true;
+            } else if (sr == SecureDesktopClient::FrameResult::Unavailable) {
+                Sleep(std::min<uint32_t>(timeout_ms, 50));
+            }
+        } else {
+            if (in_secure_desktop_) {
+                in_secure_desktop_ = false;
+                SecureDesktopClient::instance().reset_capture();
+            }
+            if (use_wgc_) {
+                const auto r = wgc_.capture(timeout_ms, desktop_.Get());
+                if (r == WgcCapture::Result::Frame) {
+                    have_desktop_ = true;
+                    active_src_ = desktop_.Get();
+                    fresh = true;
+                } else if (r == WgcCapture::Result::Lost || r == WgcCapture::Result::Error) {
+                    became_lost = true;
+                }
+            } else {
+                const auto r = dda_.capture(timeout_ms, desktop_.Get());
+                if (r == DdaCapture::Result::Frame) have_desktop_ = true;
+                if ((r == DdaCapture::Result::Frame || r == DdaCapture::Result::Pointer) && have_desktop_) {
+                    // Performance: skip extra GPU copy when no software cursor needs drawing.
+                    if (dda_.cursor().visible()) {
+                        dda_.context()->CopyResource(composed_.Get(), desktop_.Get());
+                        dda_.cursor().draw(composed_.Get(), dda_.width(), dda_.height());
+                        active_src_ = composed_.Get();
+                    } else {
+                        active_src_ = desktop_.Get();
+                    }
+                    fresh = true;
+                } else if (r == DdaCapture::Result::Lost || r == DdaCapture::Result::Error) {
+                    became_lost = true;
+                }
+            }
         }
+
         lock.lock();
         capturing_ = false;
         if (fresh) ++version_;
-        if (r == DdaCapture::Result::Lost || r == DdaCapture::Result::Error) lost_ = true;
+        if (became_lost) lost_ = true;
         cv_.notify_all();
     }
     if (lost_) return Result::Lost;

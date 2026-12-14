@@ -119,6 +119,7 @@ std::optional<proto::Codec> codec_from_setting(const std::string& s) {
 void Host::load_stream_options() {
     if (opts_.stream_from_cli) return;
     opts_.codec = codec_from_setting(config_.get_string("codec", "auto"));
+    opts_.capture_method = capture_method_from_name(config_.get_string("capture", "auto"));
     opts_.bitrate_kbps = static_cast<uint32_t>(std::clamp(config_.get_float("bitrate_kbps", 0), 0.0f, 300000.0f));
     opts_.max_fps = static_cast<uint32_t>(std::clamp(config_.get_float("max_fps", 120), 24.0f, 240.0f));
     opts_.resolution_scale = std::clamp(config_.get_float("scale", 1.0f), 0.25f, 2.0f);
@@ -331,11 +332,13 @@ std::string Host::handle_control(const std::string& request) {
         config_.set_float("max_fps", static_cast<float>(std::clamp(num("max_fps", 120), 24.0, 240.0)));
         config_.set_float("scale", static_cast<float>(std::clamp(num("scale", 1), 0.25, 2.0)));
         config_.set_string("codec", codec_setting(codec_from_setting(json::get_string(request, "codec").value_or("auto"))));
+        if (const auto cap = json::get_string(request, "capture"))
+            config_.set_string("capture", capture_method_name(capture_method_from_name(*cap)));
         std::lock_guard lock(mu_);
         load_stream_options();
         for (auto& [id, s] : sessions_) s->set_stream_options(opts_);  // running streams restart with them
-        DM_LOGI("Picture settings: %s, %u kbps (0 = auto), up to %u fps, scale %.2f", codec_setting(opts_.codec),
-                opts_.bitrate_kbps, opts_.max_fps, opts_.resolution_scale);
+        DM_LOGI("Picture settings: %s, %s, %u kbps (0 = auto), up to %u fps, scale %.2f", codec_setting(opts_.codec),
+                capture_method_name(opts_.capture_method), opts_.bitrate_kbps, opts_.max_fps, opts_.resolution_scale);
         return ok_json();
     }
     if (cmd == "set_pen") {
@@ -423,6 +426,7 @@ std::string Host::status_json() {
     w.key("stream")
         .begin_object()
         .field("codec", codec_setting(stream.codec))
+        .field("capture", capture_method_name(stream.capture_method))
         .field("bitrate_kbps", stream.bitrate_kbps)
         .field("max_fps", stream.max_fps)
         .field("scale", static_cast<double>(stream.resolution_scale))

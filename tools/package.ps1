@@ -17,7 +17,7 @@
 #                  see docs\android-signing.md). Without it, use -SkipAndroid or -DebugAndroid.
 param(
     [string] $Out = (Join-Path $PSScriptRoot '..\dist\DisplayMaster'),
-    [string] $Version = '0.2.1',
+    [string] $Version = '0.3.0',
     [switch] $SkipAndroid,
     [switch] $DebugAndroid,
     [switch] $SkipSmokeTest,

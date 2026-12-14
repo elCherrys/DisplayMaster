@@ -7,9 +7,11 @@ add_library(dm_host_core STATIC
   src/display/display_config.cpp
   src/display/virtual_display.cpp
   src/capture/dda_capture.cpp
+  src/capture/wgc_capture.cpp
   src/capture/video_converter.cpp
   src/capture/cursor_compositor.cpp
   src/capture/shared_capture.cpp
+  src/service/secure_desktop.cpp
   src/encode/encoder_factory.cpp
   src/encode/nvenc_encoder.cpp
   src/encode/nvenc_encoder_compat.cpp
@@ -35,8 +37,8 @@ add_library(dm_host_core STATIC
 target_include_directories(dm_host_core
   PUBLIC src
   PRIVATE ${PROJECT_SOURCE_DIR}/third_party/nvenc ${PROJECT_SOURCE_DIR}/third_party/amf/include)
-target_link_libraries(dm_host_core PUBLIC dm_protocol d3d11 dxgi d3dcompiler ws2_32 iphlpapi advapi32 dnsapi shell32 ole32 setupapi newdev user32 crypt32 dwmapi version mfplat mfuuid wmcodecdspuuid delayimp)
-# Media Foundation (mf_encoder.cpp) is missing on Windows N editions: load it only when used.
+target_link_libraries(dm_host_core PUBLIC dm_protocol d3d11 dxgi d3dcompiler ws2_32 iphlpapi advapi32 dnsapi shell32 ole32 setupapi newdev user32 crypt32 dwmapi version mfplat mfuuid wmcodecdspuuid runtimeobject wtsapi32 delayimp)
+# Media Foundation / WinRT (mfplat.dll, combase/runtimeobject) safety on older/N editions.
 target_link_options(dm_host_core INTERFACE /DELAYLOAD:mfplat.dll)
 # Synthetic pointer API needs the Windows 10 1809 headers.
 target_compile_definitions(dm_host_core PUBLIC _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000006)
@@ -52,7 +54,7 @@ target_link_options(DisplayMasterHost PRIVATE /ENTRY:wmainCRTStartup)
 
 if(DM_BUILD_TESTS)
   add_executable(dm_host_tests tests/virtual_display_test.cpp tests/display_config_test.cpp tests/cursor_test.cpp tests/json_test.cpp tests/approval_test.cpp
-    tests/window_mover_test.cpp tests/encoder_test.cpp tests/adb_auto_install_test.cpp tests/audio_test.cpp)
+    tests/window_mover_test.cpp tests/encoder_test.cpp tests/adb_auto_install_test.cpp tests/audio_test.cpp tests/capture_test.cpp)
   target_link_libraries(dm_host_tests PRIVATE dm_host_core GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(dm_host_tests)

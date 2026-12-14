@@ -37,7 +37,7 @@ VideoPipeline::Init VideoPipeline::init(const PipelineParams& p) {
     encoder_.reset();
     problem_ = {};
     adapter_luid_ = 0;
-    capture_ = SharedCapture::get(p.gdi_name);
+    capture_ = SharedCapture::get(p.gdi_name, p.capture_method);
     if (!capture_) return Init::Failed;
     seen_version_ = 0;  // take the newest frame the hub has
     ID3D11Device* device = capture_->device();

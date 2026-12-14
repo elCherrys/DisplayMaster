@@ -13,15 +13,21 @@ param(
 $ErrorActionPreference = 'Stop'
 $taskPath = '\DisplayMaster\'
 $taskName = 'Engine'
+$serviceName = 'DisplayMasterService'
 $ruleName = 'DisplayMaster (Wi-Fi)'
 $engine = Join-Path $AppDir 'DisplayMasterHost.exe'
 
 function Remove-Registrations {
     Unregister-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
     Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
+        Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
+        & sc.exe delete $serviceName | Out-Null
+    }
 }
 
 if ($Action -eq 'Uninstall') {
+    Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
     Get-Process DisplayMasterHost -ErrorAction SilentlyContinue | Stop-Process -Force
     Remove-Registrations
     exit 0
@@ -35,6 +41,12 @@ $task = New-ScheduledTask `
     -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries `
         -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -Priority 4)
 Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -InputObject $task -Force | Out-Null
+
+# LocalSystem helper service for Secure Desktop (UAC prompts / Lock screen capture & input).
+$binPath = "`"$engine`" --service"
+& sc.exe create $serviceName binPath= $binPath start= demand obj= LocalSystem DisplayName= "DisplayMaster Secure Desktop Service" | Out-Null
+& sc.exe description $serviceName "Captures and forwards input to Windows Secure Desktop (UAC and Lock screen) while DisplayMaster is active." | Out-Null
+& sc.exe failure $serviceName reset= 60 actions= restart/2000/restart/2000/"" | Out-Null
 
 if ($Firewall) {
     # Private networks only: devices at home / work can connect, cafe Wi-Fi can't.

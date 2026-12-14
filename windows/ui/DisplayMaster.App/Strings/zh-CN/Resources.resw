@@ -626,4 +626,19 @@
     <value>{0} 已连接</value>
     <comment>{0}: device name</comment>
   </data>
+  <data name="SettingsPage_41.Text" xml:space="preserve">
+    <value>屏幕捕获方式</value>
+  </data>
+  <data name="SettingsPage_42.Text" xml:space="preserve">
+    <value>自动 (WGC) 可捕获 Xbox Game Bar 等叠加层，并在 UAC 提示时自动切换为安全桌面捕获。</value>
+  </data>
+  <data name="Capture_Auto" xml:space="preserve">
+    <value>自动（WGC + 叠加层，推荐）</value>
+  </data>
+  <data name="Capture_Wgc" xml:space="preserve">
+    <value>Windows Graphics Capture (WGC)</value>
+  </data>
+  <data name="Capture_Dda" xml:space="preserve">
+    <value>Desktop Duplication（DDA，最低开销）</value>
+  </data>
 </root>

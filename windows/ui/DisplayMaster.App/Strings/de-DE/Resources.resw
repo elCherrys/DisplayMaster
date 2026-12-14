@@ -626,4 +626,19 @@
     <value>{0} ist verbunden</value>
     <comment>{0}: device name</comment>
   </data>
+  <data name="SettingsPage_41.Text" xml:space="preserve">
+    <value>Bildschirmaufnahme</value>
+  </data>
+  <data name="SettingsPage_42.Text" xml:space="preserve">
+    <value>Automatisch (WGC) erfasst Overlays wie Xbox Game Bar und wechselt bei UAC-Abfragen auf Secure Desktop.</value>
+  </data>
+  <data name="Capture_Auto" xml:space="preserve">
+    <value>Automatisch (WGC + Overlays, empfohlen)</value>
+  </data>
+  <data name="Capture_Wgc" xml:space="preserve">
+    <value>Windows Graphics Capture (WGC)</value>
+  </data>
+  <data name="Capture_Dda" xml:space="preserve">
+    <value>Desktop Duplication (DDA, geringster Overhead)</value>
+  </data>
 </root>

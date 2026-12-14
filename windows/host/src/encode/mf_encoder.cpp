@@ -389,10 +389,16 @@ private:
     }
 
     ComPtr<IMFSample> gpu_sample(ID3D11Texture2D* nv12) {
-        ctx_->CopyResource(input_.Get(), nv12);
+        D3D11_TEXTURE2D_DESC td{};
+        nv12->GetDesc(&td);
+        ID3D11Texture2D* src = nv12;
+        if ((td.BindFlags & D3D11_BIND_VIDEO_ENCODER) == 0) {
+            ctx_->CopyResource(input_.Get(), nv12);
+            src = input_.Get();
+        }
         ComPtr<IMFMediaBuffer> buf;
         ComPtr<IMFSample> sample;
-        if (FAILED(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), input_.Get(), 0, FALSE, &buf)) ||
+        if (FAILED(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), src, 0, FALSE, &buf)) ||
             FAILED(MFCreateSample(&sample)) || FAILED(sample->AddBuffer(buf.Get())))
             return nullptr;
         ComPtr<IMF2DBuffer> b2;

@@ -500,6 +500,7 @@ void Session::set_stream_options(const HostOptions& o) {
     opts_.bitrate_kbps = o.bitrate_kbps;
     opts_.max_fps = o.max_fps;
     opts_.resolution_scale = o.resolution_scale;
+    opts_.capture_method = o.capture_method;
     reconfigure_ = true;
 }
 
@@ -523,6 +524,7 @@ bool Session::setup_pipeline(VideoPipeline& pipe, bool& no_encoder) {
     uint32_t max_fps, bitrate_kbps;
     float scale;
     Placement placement;
+    CaptureMethod capture_method;
     {
         std::lock_guard lock(mu_);  // the app can change the stream options meanwhile
         placement = placement_;
@@ -532,6 +534,7 @@ bool Session::setup_pipeline(VideoPipeline& pipe, bool& no_encoder) {
         max_fps = opts_.max_fps;
         bitrate_kbps = opts_.bitrate_kbps;
         scale = opts_.resolution_scale;
+        capture_method = opts_.capture_method;
     }
     const uint32_t device_hz = std::max(30u, (geo.refresh_mhz + 500) / 1000);
     const uint32_t fps = std::min({device_hz, settings.max_fps ? settings.max_fps : 120u, max_fps});
@@ -543,6 +546,7 @@ bool Session::setup_pipeline(VideoPipeline& pipe, bool& no_encoder) {
     p.bitrate_kbps = settings.bitrate_kbps ? settings.bitrate_kbps : bitrate_kbps;
     p.usb = usb_;
     p.backend = opts_.backend;
+    p.capture_method = capture_method;
     p.blank_start = opts_.test_mode || opts_.test_frames;
 
     std::optional<MonitorInfo> mon;
@@ -585,8 +589,8 @@ bool Session::setup_pipeline(VideoPipeline& pipe, bool& no_encoder) {
     vc.content_w = pipe.content().w;
     vc.content_h = pipe.content().h;
     vc.mode = settings.mode;
-    DM_LOGI("Session %u: streaming %s %ux%u@%u %u kbps via %s on %s", id_, codec_name(vc.codec), vc.width, vc.height,
-            vc.fps, vc.bitrate_kbps, pipe.encoder_name(), pipe.adapter_name().c_str());
+    DM_LOGI("Session %u: streaming %s %ux%u@%u %u kbps via %s/%s on %s", id_, codec_name(vc.codec), vc.width,
+            vc.height, vc.fps, vc.bitrate_kbps, pipe.capture_backend(), pipe.encoder_name(), pipe.adapter_name().c_str());
     {
         std::lock_guard lock(status_mu_);
         status_.streaming = true;
@@ -606,12 +610,13 @@ bool Session::setup_pipeline(VideoPipeline& pipe, bool& no_encoder) {
 }
 
 void Session::video_loop() {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     VideoPipeline pipe;
     proto::VideoFrame frame;
     EncodedPacket pkt;
     uint64_t frame_id = 0;
     bool ready = false;
-    uint64_t min_interval_us = 0, last_frame_us = 0;
+    uint64_t min_interval_us = 0, next_frame_us = 0;
     uint32_t failures = 0;
     // Per-second host stats.
     uint64_t stats_start_us = now_us(), stats_bytes = 0, stats_work_us = 0;
@@ -644,10 +649,9 @@ void Session::video_loop() {
             min_interval_us = 1'000'000 / std::max(1u, pipe.fps());
         }
 
-        // Frame pacing, start-to-start: don't exceed the negotiated fps. DDA
-        // coalesces changes meanwhile, so we always encode the newest image.
-        const uint64_t since = now_us() - last_frame_us;
-        if (since < min_interval_us) precise_sleep_us(min_interval_us - since);
+        // Drift-free anchored frame pacing, start-to-start: don't exceed the negotiated fps.
+        const uint64_t now = now_us();
+        if (next_frame_us > now) precise_sleep_us(next_frame_us - now);
 
         bool key = force_keyframe_.exchange(false);
         // Lost frames: encode the next one from an older reference (recovery frame), else a keyframe.
@@ -671,7 +675,9 @@ void Session::video_loop() {
         const auto step = pipe.step(test_frames ? 20 : 100, key, recovery || test_frames, frame_id, pkt);
         switch (step) {
             case VideoPipeline::Step::Frame:
-                last_frame_us = start;
+                next_frame_us = (next_frame_us == 0 || start >= next_frame_us + min_interval_us)
+                                    ? (start + min_interval_us)
+                                    : (next_frame_us + min_interval_us);
                 frame.frame_id = frame_id++;
                 frame.capture_time_us = start;
                 frame.flags = pkt.keyframe ? proto::kFrameKey : pkt.recovery ? proto::kFrameRecovery : 0;

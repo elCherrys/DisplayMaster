@@ -21,6 +21,7 @@ struct PipelineParams {
     uint32_t bitrate_kbps = 0;         // 0 = automatic
     bool usb = true;                   // affects automatic bitrate
     EncoderBackend backend = EncoderBackend::Auto;
+    CaptureMethod capture_method = CaptureMethod::Auto;
     // Tests: encode even before the screen delivered a frame (a blank picture), so tests run
     // with the monitors off or locked, when Desktop Duplication delivers nothing.
     bool blank_start = false;
@@ -55,6 +56,7 @@ public:
     RectF content() const { return content_; }
     const char* encoder_name() const { return encoder_ ? encoder_->name() : "none"; }
     std::string adapter_name() const { return capture_ ? capture_->adapter_name() : std::string(); }
+    const char* capture_backend() const { return capture_ ? capture_->backend_name() : "none"; }
 
     static uint32_t auto_bitrate_kbps(uint32_t w, uint32_t h, uint32_t fps, proto::Codec c, bool usb);
 

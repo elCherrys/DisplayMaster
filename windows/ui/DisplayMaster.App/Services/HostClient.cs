@@ -38,7 +38,7 @@ public sealed record AudioSettings(
     List<AudioEndpoint>? Endpoints = null, bool AutoSwitch = false);
 
 /// <summary>Picture settings. BitrateKbps 0 = automatic; Locked = set by engine command-line flags.</summary>
-public sealed record StreamSettings(string Codec, int BitrateKbps, int MaxFps, double Scale, bool Locked);
+public sealed record StreamSettings(string Codec, int BitrateKbps, int MaxFps, double Scale, bool Locked, string Capture = "auto");
 
 public sealed record PenCurve(double Min, double Max, double Gamma);
 
@@ -109,9 +109,9 @@ public sealed class HostClient : IDisposable
     public Task SetPositionAsync(int sessionId, string position) =>
         RequestAsync($"{{\"cmd\":\"set_position\",\"id\":{sessionId},\"position\":\"{position}\"}}");
 
-    public Task SetStreamAsync(int bitrateKbps, int maxFps, double scale, string codec) =>
+    public Task SetStreamAsync(int bitrateKbps, int maxFps, double scale, string codec, string capture = "auto") =>
         RequestAsync(FormattableString.Invariant(
-            $"{{\"cmd\":\"set_stream\",\"bitrate_kbps\":{bitrateKbps},\"max_fps\":{maxFps},\"scale\":{scale:0.###},\"codec\":\"{codec}\"}}"));
+            $"{{\"cmd\":\"set_stream\",\"bitrate_kbps\":{bitrateKbps},\"max_fps\":{maxFps},\"scale\":{scale:0.###},\"codec\":\"{codec}\",\"capture\":\"{capture}\"}}"));
 
     public Task SetPenAsync(double min, double max, double gamma) =>
         RequestAsync(string.Create(System.Globalization.CultureInfo.InvariantCulture,

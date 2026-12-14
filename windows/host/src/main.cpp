@@ -50,6 +50,7 @@
 #include "display/display_config.h"
 #include "setup/vad_setup.h"
 #include "setup/vdd_setup.h"
+#include "service/secure_desktop.h"
 #include "session/host.h"
 #include "transport/connection.h"
 
@@ -110,11 +111,20 @@ int wmain(int argc, wchar_t** argv) {
     std::wstring install_vad_dir;
     bool uninstall_vad = false;
     bool probe = false;
+    bool service_mode = false;
+    bool secure_helper = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string a = to_utf8(argv[i]);
         auto next = [&]() -> std::string { return i + 1 < argc ? to_utf8(argv[++i]) : std::string(); };
-        if (a == "--mode") {
+        if (a == "--service") {
+            service_mode = true;
+        } else if (a == "--secure-helper") {
+            secure_helper = true;
+        } else if (a == "--capture") {
+            opts.capture_method = capture_method_from_name(next());
+            opts.stream_from_cli = true;
+        } else if (a == "--mode") {
             const auto v = next();
             opts.force_mode = v == "mirror" ? proto::DisplayMode::Mirror : proto::DisplayMode::Extend;
         } else if (a == "--codec") {
@@ -193,6 +203,8 @@ int wmain(int argc, wchar_t** argv) {
     }
     log::init(log_file, level);
 
+    if (service_mode) return run_windows_service();
+    if (secure_helper) return run_secure_desktop_helper();
     if (!install_vdd_dir.empty()) return setup::install_vdd(install_vdd_dir);
     if (uninstall_vdd) return setup::uninstall_vdd();
     if (!install_vad_dir.empty()) return setup::install_vad(install_vad_dir);
@@ -202,6 +214,7 @@ int wmain(int argc, wchar_t** argv) {
     if (selftest_seconds > 0) return selftest(selftest_seconds, selftest_out, opts);
 
     if (!winsock_init()) return 1;
+    SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
     g_quit = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     SetConsoleCtrlHandler(on_ctrl, TRUE);
 
@@ -211,6 +224,8 @@ int wmain(int argc, wchar_t** argv) {
             today.wDay);
     if (!is_elevated())
         DM_LOGW("Not elevated: input won't reach admin windows and virtual monitor settings may be read-only");
+    else
+        ensure_secure_desktop_service_started();
     Host host(opts);
     host.on_shutdown_requested = [] { SetEvent(g_quit); };
     if (!host.start()) return 1;

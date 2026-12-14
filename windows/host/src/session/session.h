@@ -12,6 +12,7 @@
 #include <thread>
 
 #include "audio/audio_hub.h"
+#include "capture/shared_capture.h"
 #include "display/virtual_display.h"
 #include "session/approval.h"
 #include "dm/noise.h"
@@ -34,6 +35,7 @@ struct HostOptions {
     std::optional<proto::DisplayMode> force_mode;  // overrides the device preference
     std::optional<proto::Codec> codec;  // force a codec
     EncoderBackend backend = EncoderBackend::Auto;
+    CaptureMethod capture_method = CaptureMethod::Auto;
     uint32_t bitrate_kbps = 0;          // 0 = auto
     uint32_t max_fps = 120;
     float resolution_scale = 1.0f;      // virtual monitor size relative to the device panel

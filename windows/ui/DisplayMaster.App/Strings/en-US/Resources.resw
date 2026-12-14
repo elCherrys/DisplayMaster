@@ -699,4 +699,19 @@
     <value>Capturing: {0}</value>
     <comment>{0}: audio endpoint name</comment>
   </data>
+  <data name="SettingsPage_41.Text" xml:space="preserve">
+    <value>Screen capture method</value>
+  </data>
+  <data name="SettingsPage_42.Text" xml:space="preserve">
+    <value>Automatic (WGC) includes overlays such as Xbox Game Bar, and falls back to Secure Desktop capture during UAC prompts.</value>
+  </data>
+  <data name="Capture_Auto" xml:space="preserve">
+    <value>Automatic (WGC + overlays, recommended)</value>
+  </data>
+  <data name="Capture_Wgc" xml:space="preserve">
+    <value>Windows Graphics Capture (WGC)</value>
+  </data>
+  <data name="Capture_Dda" xml:space="preserve">
+    <value>Desktop Duplication (DDA, lowest overhead)</value>
+  </data>
 </root>

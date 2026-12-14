@@ -47,6 +47,8 @@ bool DdaCapture::init(const std::wstring& gdi_name) {
     // Encoders may use the device from another thread.
     ComPtr<ID3D11Multithread> mt;
     if (SUCCEEDED(context_.As(&mt))) mt->SetMultithreadProtected(TRUE);
+    ComPtr<IDXGIDevice1> dxgi_dev1;
+    if (SUCCEEDED(device_.As(&dxgi_dev1))) dxgi_dev1->SetMaximumFrameLatency(1);
 
     DM_LOGI("DDA: %s on \"%s\" %ux%u", to_utf8(gdi_name).c_str(), to_utf8(adapter_desc_.Description).c_str(),
             width_, height_);

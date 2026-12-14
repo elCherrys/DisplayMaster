@@ -5,7 +5,7 @@
 ; Language: asked at the start (preselected from Windows' display language); /LANG=de picks one.
 
 #ifndef AppVersion
-  #define AppVersion "0.2.1"
+  #define AppVersion "0.3.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\dist\DisplayMaster"
@@ -114,13 +114,26 @@ begin
     WizardForm.NextButton.Caption := SetupMessage(msgButtonNext);
 end;
 
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if CurStep = ssInstall then
+  begin
+    Exec(ExpandConstant('{sys}\sc.exe'), 'stop DisplayMasterService', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM DisplayMasterHost.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Installed: Cardinal;
   Code: Integer;
 begin
   if CurUninstallStep <> usUninstall then Exit;
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop DisplayMasterService', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM DisplayMaster.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM DisplayMasterHost.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
   // The driver may be shared with other tools (e.g. game streaming): only remove it if we added it, and ask.
   if RegQueryDWordValue(HKLM, 'Software\DisplayMaster', 'InstalledVdd', Installed) and (Installed = 1) then
     if UninstallSilent or

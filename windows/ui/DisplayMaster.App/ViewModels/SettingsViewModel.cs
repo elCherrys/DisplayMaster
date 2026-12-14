@@ -42,6 +42,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         new("auto", Loc.S("Codec_Auto")), new("hevc", "HEVC (H.265)"), new("h264", Loc.S("Codec_H264")), new("av1", Loc.S("Codec_Av1")),
     ];
 
+    public IReadOnlyList<Choice<string>> CaptureModes { get; } =
+    [
+        new("auto", Loc.S("Capture_Auto")),
+        new("wgc", Loc.S("Capture_Wgc")),
+        new("dda", Loc.S("Capture_Dda")),
+    ];
+
     public IReadOnlyList<Choice<string>> AudioModes { get; } =
     [
         new("virtual", Loc.S("AudioMode_Virtual")),
@@ -58,6 +65,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] public partial Choice<int>? FrameRate { get; set; }
     [ObservableProperty] public partial Choice<double>? Scale { get; set; }
     [ObservableProperty] public partial Choice<string>? Codec { get; set; }
+    [ObservableProperty] public partial Choice<string>? CaptureMode { get; set; }
     /// <summary>Engine started with picture flags: they win, the controls are read-only.</summary>
     [ObservableProperty] public partial bool Locked { get; set; }
 
@@ -99,12 +107,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         _debounce.IsRepeating = false;
         _debounce.Tick += async (_, _) => await _host.SetStreamAsync(
             AutoBitrate ? 0 : (int)Math.Round(BitrateMbps * 1000), FrameRate?.Value ?? 120, Scale?.Value ?? 1.0,
-            Codec?.Value ?? "auto");
+            Codec?.Value ?? "auto", CaptureMode?.Value ?? "auto");
         // Defaults until the engine reports its saved values: not changes to send.
         _applying = true;
         FrameRate = FrameRates[0];
         Scale = Scales[0];
         Codec = Codecs[0];
+        CaptureMode = CaptureModes[0];
         AudioMode = AudioModes[0];
         var autoChoice = new Choice<string>("", Loc.S("AudioEndpoint_Auto"));
         AudioEndpoints.Add(autoChoice);
@@ -127,6 +136,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         FrameRate = FrameRates.MinBy(f => Math.Abs(f.Value - s.MaxFps));
         Scale = Scales.MinBy(c => Math.Abs(c.Value - s.Scale));
         Codec = Codecs.FirstOrDefault(c => c.Value == s.Codec) ?? Codecs[0];
+        CaptureMode = CaptureModes.FirstOrDefault(c => c.Value == s.Capture) ?? CaptureModes[0];
         _applying = false;
     }
 
@@ -260,6 +270,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnFrameRateChanged(Choice<int>? value) => Changed();
     partial void OnScaleChanged(Choice<double>? value) => Changed();
     partial void OnCodecChanged(Choice<string>? value) => Changed();
+    partial void OnCaptureModeChanged(Choice<string>? value) => Changed();
 
     private void Changed()
     {

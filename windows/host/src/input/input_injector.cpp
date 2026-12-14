@@ -6,6 +6,7 @@
 
 #include "core/log.h"
 #include "core/win.h"
+#include "service/secure_desktop.h"
 
 namespace dm {
 namespace {
@@ -53,13 +54,21 @@ std::optional<PointI> InputInjector::map(float x, float y, bool clamp) const {
 
 void InputInjector::pen(const proto::Pen& p) {
     std::lock_guard lock(mu_);
-    if (!pen_dev_) return;
     const bool in_range = p.flags & proto::kPenInRange;
     const bool contact = in_range && (p.flags & proto::kPenContact);
+    auto pt = map(p.x, p.y, pen_contact_ || contact || secure_pointer_down_);
+    if (is_secure_desktop_active()) {
+        if (pt) SecureDesktopClient::instance().send_mouse_abs(pt->x, pt->y);
+        if (contact != secure_pointer_down_) {
+            secure_pointer_down_ = contact;
+            SecureDesktopClient::instance().send_mouse_button(0, contact);
+        }
+        return;
+    }
+    if (!pen_dev_) return;
 
     // Strokes that started on-screen keep tracking into the letterbox (clamped);
     // hover outside the content area is simply dropped.
-    auto pt = map(p.x, p.y, pen_contact_ || contact);
     if (!pt && in_range) return;
 
     POINTER_TYPE_INFO info{};
@@ -124,6 +133,34 @@ void InputInjector::inject_touch_frame(int changed, uint32_t changed_flags) {
 
 void InputInjector::touch(const proto::Touch& t) {
     std::lock_guard lock(mu_);
+    if (is_secure_desktop_active()) {
+        auto& sd = SecureDesktopClient::instance();
+        if (t.action == proto::PointerAction::Cancel || t.action == proto::PointerAction::Up) {
+            if (secure_pointer_down_) {
+                sd.send_mouse_button(0, false);
+                secure_pointer_down_ = false;
+            }
+            return;
+        }
+        const proto::TouchPoint* p = nullptr;
+        for (const auto& tp : t.points) {
+            if (tp.id == t.action_id) {
+                p = &tp;
+                break;
+            }
+        }
+        if (!p && !t.points.empty()) p = &t.points.front();
+        if (!p) return;
+        const bool down = t.action == proto::PointerAction::Down;
+        if (auto pt = map(p->x, p->y, !down)) {
+            sd.send_mouse_abs(pt->x, pt->y);
+            if (down && !secure_pointer_down_) {
+                sd.send_mouse_button(0, true);
+                secure_pointer_down_ = true;
+            }
+        }
+        return;
+    }
     if (!touch_dev_) return;
 
     // Palm rejection: ignore touch while the pen is near the screen.
@@ -203,6 +240,30 @@ void InputInjector::keepalive_loop() {
 // ---------------------------------------------------------------- mouse / keyboard
 
 void InputInjector::mouse(const proto::Mouse& m) {
+    if (is_secure_desktop_active()) {
+        auto& sd = SecureDesktopClient::instance();
+        switch (m.kind) {
+            case proto::MouseKind::MoveAbs: {
+                std::optional<PointI> pt;
+                {
+                    std::lock_guard lock(mu_);
+                    pt = map(m.x, m.y, true);
+                }
+                if (pt) sd.send_mouse_abs(pt->x, pt->y);
+                break;
+            }
+            case proto::MouseKind::MoveRel:
+                sd.send_mouse_rel(static_cast<int>(std::lround(m.x)), static_cast<int>(std::lround(m.y)));
+                break;
+            case proto::MouseKind::Button:
+                sd.send_mouse_button(m.button, m.down);
+                break;
+            case proto::MouseKind::Wheel:
+                sd.send_mouse_wheel(m.x, m.y);
+                break;
+        }
+        return;
+    }
     INPUT in{};
     in.type = INPUT_MOUSE;
     auto abs_move = [&](int x, int y) {
@@ -263,6 +324,25 @@ void InputInjector::send_scancode(uint16_t scancode, bool extended, bool down) {
 
 void InputInjector::key(const proto::Key& k) {
     const bool down = k.flags & proto::kKeyDown;
+    if (is_secure_desktop_active()) {
+        auto& sd = SecureDesktopClient::instance();
+        if (k.flags & proto::kKeyVirtual) {
+            const HKL layout = GetKeyboardLayout(0);
+            UINT vk = k.scancode;
+            if (!vk && k.unicode && k.unicode <= 0xFFFF) {
+                const SHORT r = VkKeyScanExW(static_cast<wchar_t>(k.unicode), layout);
+                if (r != -1) vk = LOBYTE(r);
+            }
+            if (vk) sd.send_key_vk(static_cast<uint16_t>(vk), static_cast<uint16_t>(MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, layout)), down);
+            return;
+        }
+        if (k.scancode) {
+            sd.send_key_scancode(k.scancode, (k.flags & proto::kKeyExtended) != 0, down);
+            return;
+        }
+        if (k.unicode && down) sd.send_key_unicode(k.unicode);
+        return;
+    }
     if (k.flags & proto::kKeyVirtual) {
         // The layout of the window that gets the key decides which key types a character.
         const HKL layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), nullptr));
@@ -343,6 +423,10 @@ void InputInjector::key(const proto::Key& k) {
 
 void InputInjector::release_all() {
     std::lock_guard lock(mu_);
+    if (secure_pointer_down_) {
+        SecureDesktopClient::instance().send_mouse_button(0, false);
+        secure_pointer_down_ = false;
+    }
     // Keys the device still holds (a latched Ctrl / Space from the shortcut bar, a hardware
     // key held while disconnecting) must not stay stuck down on the PC.
     for (const UINT vk : held_vks_) {

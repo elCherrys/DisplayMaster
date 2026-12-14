@@ -63,6 +63,7 @@ private:
     bool pen_in_range_ = false;
     bool pen_contact_ = false;
     POINT pen_pt_{};
+    bool secure_pointer_down_ = false;
 
     std::array<Contact, kMaxContacts> contacts_{};
     std::map<uint32_t, uint8_t> added_mods_;  // shortcut key -> modifiers pressed for it

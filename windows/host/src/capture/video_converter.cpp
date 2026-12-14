@@ -78,9 +78,13 @@ ComPtr<ID3D11Texture2D> VideoConverter::create_output_texture() const {
     d.Format = DXGI_FORMAT_NV12;
     d.SampleDesc.Count = 1;
     d.Usage = D3D11_USAGE_DEFAULT;
-    d.BindFlags = D3D11_BIND_RENDER_TARGET;
+    // Allow hardware encoders (NVENC, AMF, Media Foundation) to read directly without an extra copy.
+    d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_VIDEO_ENCODER;
     ComPtr<ID3D11Texture2D> t;
-    device_->CreateTexture2D(&d, nullptr, &t);
+    if (FAILED(device_->CreateTexture2D(&d, nullptr, &t))) {
+        d.BindFlags = D3D11_BIND_RENDER_TARGET;
+        device_->CreateTexture2D(&d, nullptr, &t);
+    }
     return t;
 }
 

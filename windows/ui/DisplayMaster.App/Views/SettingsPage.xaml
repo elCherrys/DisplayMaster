@@ -85,6 +85,19 @@
                             <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{x:Bind Settings.CanEdit, Mode=OneWay}"
                                       ItemsSource="{x:Bind Settings.Codecs}" SelectedItem="{x:Bind Settings.Codec, Mode=TwoWay}" />
                         </Grid>
+
+                        <Grid ColumnSpacing="24">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="300" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock x:Uid="SettingsPage_41" />
+                                <TextBlock x:Uid="SettingsPage_42" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{x:Bind Settings.CanEdit, Mode=OneWay}"
+                                      ItemsSource="{x:Bind Settings.CaptureModes}" SelectedItem="{x:Bind Settings.CaptureMode, Mode=TwoWay}" />
+                        </Grid>
                     </StackPanel>
                 </Border>
 
