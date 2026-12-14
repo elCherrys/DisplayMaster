@@ -256,7 +256,7 @@ void InputInjector::mouse(const proto::Mouse& m) {
                 sd.send_mouse_rel(static_cast<int>(std::lround(m.x)), static_cast<int>(std::lround(m.y)));
                 break;
             case proto::MouseKind::Button:
-                sd.send_mouse_button(m.button, m.down);
+                sd.send_mouse_button(static_cast<uint8_t>(m.button), m.down);
                 break;
             case proto::MouseKind::Wheel:
                 sd.send_mouse_wheel(m.x, m.y);
