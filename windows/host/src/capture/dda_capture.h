@@ -20,8 +20,10 @@ public:
     // Frame: new desktop image. Pointer: only the mouse pointer moved/changed.
     enum class Result { Frame, Pointer, Timeout, Lost, Error };
 
-    // gdi_name: "\\.\DISPLAYn". Creates its own device on the owning adapter.
-    bool init(const std::wstring& gdi_name);
+    // gdi_name: "\\.\DISPLAYn". If `existing_device` is provided (created on the owning adapter),
+    // reuses it so capture backends can hot-swap without restarting encoders.
+    bool init(const std::wstring& gdi_name, ID3D11Device* existing_device = nullptr);
+    void shutdown();
 
     // Waits up to timeout_ms for a desktop or pointer update. On Frame, `copy_to`
     // (a BGRA texture of the output's size on this device) receives the image;

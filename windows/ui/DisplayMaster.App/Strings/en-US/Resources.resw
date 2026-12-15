@@ -703,10 +703,10 @@
     <value>Screen capture method</value>
   </data>
   <data name="SettingsPage_42.Text" xml:space="preserve">
-    <value>Automatic (WGC) includes overlays such as Xbox Game Bar, and falls back to Secure Desktop capture during UAC prompts.</value>
+    <value>Automatic uses fast DDA normally and switches cleanly to WGC while Xbox Game Bar is open, plus Secure Desktop capture for UAC prompts.</value>
   </data>
   <data name="Capture_Auto" xml:space="preserve">
-    <value>Automatic (WGC + overlays, recommended)</value>
+    <value>Automatic (DDA + WGC on Game Bar, recommended)</value>
   </data>
   <data name="Capture_Wgc" xml:space="preserve">
     <value>Windows Graphics Capture (WGC)</value>

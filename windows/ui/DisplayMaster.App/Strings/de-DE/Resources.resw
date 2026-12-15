@@ -630,10 +630,10 @@
     <value>Bildschirmaufnahme</value>
   </data>
   <data name="SettingsPage_42.Text" xml:space="preserve">
-    <value>Automatisch (WGC) erfasst Overlays wie Xbox Game Bar und wechselt bei UAC-Abfragen auf Secure Desktop.</value>
+    <value>Automatisch nutzt normalerweise schnelles DDA und wechselt bei geöffneter Xbox Game Bar nahtlos zu WGC, plus Secure Desktop für UAC.</value>
   </data>
   <data name="Capture_Auto" xml:space="preserve">
-    <value>Automatisch (WGC + Overlays, empfohlen)</value>
+    <value>Automatisch (DDA + WGC bei Game Bar, empfohlen)</value>
   </data>
   <data name="Capture_Wgc" xml:space="preserve">
     <value>Windows Graphics Capture (WGC)</value>

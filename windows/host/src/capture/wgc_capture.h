@@ -7,15 +7,12 @@
 #include <d3d11.h>
 #include <dxgi1_6.h>
 
-#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <string>
 
 #include "core/win.h"
-
-struct ABI_CaptureState;
 
 namespace dm {
 
@@ -28,12 +25,13 @@ public:
     WgcCapture(const WgcCapture&) = delete;
     WgcCapture& operator=(const WgcCapture&) = delete;
 
-    // gdi_name: "\\.\DISPLAYn". Creates its own D3D11 device on the owning adapter.
-    bool init(const std::wstring& gdi_name);
+    // gdi_name: "\\.\DISPLAYn". If `existing_device` is provided (created on the adapter
+    // owning `gdi_name`), reuses it so capture backends can hot-swap without restarting encoders.
+    bool init(const std::wstring& gdi_name, ID3D11Device* existing_device = nullptr);
     void shutdown();
 
-    // Waits up to timeout_ms for a new frame (draining stale queued frames so the
-    // newest image wins) and copies it GPU-to-GPU into `copy_to`.
+    // Waits up to timeout_ms for a new frame (always consuming only the newest arrived frame
+    // drained on FrameArrived) and copies it GPU-to-GPU into `copy_to`.
     Result capture(uint32_t timeout_ms, ID3D11Texture2D* copy_to);
 
     ID3D11Device* device() const { return device_.Get(); }

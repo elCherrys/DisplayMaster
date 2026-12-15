@@ -17,5 +17,6 @@ TEST(CaptureHelpers, MethodRoundtrip) {
 TEST(CaptureHelpers, ProbesDoNotCrash) {
     // Headless CI runners may report true or false depending on OS/session, but probing must be safe.
     (void)WgcCapture::is_supported();
+    (void)is_game_bar_visible();
     (void)is_secure_desktop_active();
 }

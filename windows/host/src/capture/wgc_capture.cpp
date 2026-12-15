@@ -68,6 +68,12 @@ HRESULT make_d3d_device_interop(IDXGIDevice* dxgi_dev, IInspectable** out) {
     return fn ? fn(dxgi_dev, out) : E_NOTIMPL;
 }
 
+void close_frame(WGC::IDirect3D11CaptureFrame* f) {
+    if (!f) return;
+    ComPtr<WF::IClosable> c;
+    if (SUCCEEDED(f->QueryInterface(IID_PPV_ARGS(&c)))) c->Close();
+}
+
 }  // namespace
 
 struct WgcCapture::RuntimeState {
@@ -75,6 +81,7 @@ struct WgcCapture::RuntimeState {
     ComPtr<WGC::IGraphicsCaptureItem> item;
     ComPtr<WGC::IDirect3D11CaptureFramePool> pool;
     ComPtr<WGC::IGraphicsCaptureSession> session;
+    ComPtr<WGC::IDirect3D11CaptureFrame> latest_frame;
     EventRegistrationToken arrived_tok{};
     EventRegistrationToken closed_tok{};
     bool has_arrived = false;
@@ -86,10 +93,7 @@ WgcCapture::~WgcCapture() {
 }
 
 bool WgcCapture::is_supported() {
-    // Supported starting in Windows 10 1903 (GraphicsCaptureSession runtime class present).
-    if (FAILED(RoInitialize(RO_INIT_MULTITHREADED)) && GetLastError() != ERROR_SUCCESS) {
-        // RPC_E_CHANGED_MODE is fine on threads already initialized as STA.
-    }
+    (void)RoInitialize(RO_INIT_MULTITHREADED);
     ComPtr<WGC::IGraphicsCaptureSessionStatics> statics;
     ScopedHString cls(RuntimeClass_Windows_Graphics_Capture_GraphicsCaptureSession);
     if (FAILED(RoGetActivationFactory(cls.get(), IID_PPV_ARGS(&statics)))) return false;
@@ -97,7 +101,7 @@ bool WgcCapture::is_supported() {
     return SUCCEEDED(statics->IsSupported(&supported)) && supported;
 }
 
-bool WgcCapture::init(const std::wstring& gdi_name) {
+bool WgcCapture::init(const std::wstring& gdi_name, ID3D11Device* existing_device) {
     shutdown();
     closed_ = false;
     arrived_seq_ = handled_seq_ = 0;
@@ -135,29 +139,28 @@ bool WgcCapture::init(const std::wstring& gdi_name) {
     }
     adapter_->GetDesc1(&adapter_desc_);
 
-    const HMONITOR hmon = find_hmonitor(gdi_name);
-    if (!hmon) {
-        DM_LOGW("WGC: no HMONITOR for %s", to_utf8(gdi_name).c_str());
-        return false;
+    if (existing_device) {
+        device_ = existing_device;
+        device_->GetImmediateContext(&context_);
+    } else {
+        const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
+        const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+        HRESULT hr = D3D11CreateDevice(adapter_.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags, levels,
+                                       ARRAYSIZE(levels), D3D11_SDK_VERSION, &device_, nullptr, &context_);
+        if (FAILED(hr)) {
+            DM_LOGW("WGC: D3D11CreateDevice failed %s", hr_string(hr).c_str());
+            return false;
+        }
+        ComPtr<ID3D11Multithread> mt;
+        if (SUCCEEDED(context_.As(&mt))) mt->SetMultithreadProtected(TRUE);
+        ComPtr<IDXGIDevice1> dxgi_dev1;
+        if (SUCCEEDED(device_.As(&dxgi_dev1))) dxgi_dev1->SetMaximumFrameLatency(1);
     }
-
-    const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
-    const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
-    HRESULT hr = D3D11CreateDevice(adapter_.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags, levels,
-                                   ARRAYSIZE(levels), D3D11_SDK_VERSION, &device_, nullptr, &context_);
-    if (FAILED(hr)) {
-        DM_LOGW("WGC: D3D11CreateDevice failed %s", hr_string(hr).c_str());
-        return false;
-    }
-    ComPtr<ID3D11Multithread> mt;
-    if (SUCCEEDED(context_.As(&mt))) mt->SetMultithreadProtected(TRUE);
-
-    ComPtr<IDXGIDevice1> dxgi_dev1;
-    if (SUCCEEDED(device_.As(&dxgi_dev1))) dxgi_dev1->SetMaximumFrameLatency(1);
 
     rt_ = new RuntimeState();
     ComPtr<IInspectable> d3d_insp;
     ComPtr<IDXGIDevice> dxgi_dev;
+    HRESULT hr = S_OK;
     if (FAILED(device_.As(&dxgi_dev)) || FAILED(hr = make_d3d_device_interop(dxgi_dev.Get(), &d3d_insp)) ||
         FAILED(hr = d3d_insp.As(&rt_->d3d_dev))) {
         DM_LOGW("WGC: CreateDirect3D11DeviceFromDXGIDevice failed %s", hr_string(hr).c_str());
@@ -167,8 +170,26 @@ bool WgcCapture::init(const std::wstring& gdi_name) {
 
     ComPtr<IGraphicsCaptureItemInterop> item_interop;
     ScopedHString item_cls(RuntimeClass_Windows_Graphics_Capture_GraphicsCaptureItem);
-    if (FAILED(hr = RoGetActivationFactory(item_cls.get(), IID_PPV_ARGS(&item_interop))) ||
-        FAILED(hr = item_interop->CreateForMonitor(hmon, IID_PPV_ARGS(&rt_->item)))) {
+    if (FAILED(hr = RoGetActivationFactory(item_cls.get(), IID_PPV_ARGS(&item_interop)))) {
+        DM_LOGW("WGC: item activation factory failed %s", hr_string(hr).c_str());
+        shutdown();
+        return false;
+    }
+
+    // Freshly enabled virtual displays (MttVDD) can take ~50-200ms before DWM binds an HMONITOR
+    // that CreateForMonitor accepts (otherwise returning E_INVALIDARG / 0x80070057).
+    HMONITOR hmon = nullptr;
+    for (int attempt = 0; attempt < 6; ++attempt) {
+        hmon = find_hmonitor(gdi_name);
+        if (hmon) {
+            hr = item_interop->CreateForMonitor(hmon, IID_PPV_ARGS(&rt_->item));
+            if (SUCCEEDED(hr) && rt_->item) break;
+        } else {
+            hr = E_INVALIDARG;
+        }
+        if (attempt < 5) Sleep(50);
+    }
+    if (FAILED(hr) || !rt_->item) {
         DM_LOGW("WGC: CreateForMonitor failed %s", hr_string(hr).c_str());
         shutdown();
         return false;
@@ -194,13 +215,31 @@ bool WgcCapture::init(const std::wstring& gdi_name) {
         return false;
     }
 
+    // Drain incoming frames immediately on the FrameArrived callback so the pool never fills
+    // and blocks DWM, keeping only the single newest unconsumed frame.
     auto on_arrived = Microsoft::WRL::Callback<FrameArrivedHandler>(
-        [this](WGC::IDirect3D11CaptureFramePool*, IInspectable*) -> HRESULT {
+        [this](WGC::IDirect3D11CaptureFramePool* pool, IInspectable*) -> HRESULT {
+            ComPtr<WGC::IDirect3D11CaptureFrame> newest;
+            for (;;) {
+                ComPtr<WGC::IDirect3D11CaptureFrame> f;
+                if (FAILED(pool->TryGetNextFrame(&f)) || !f) break;
+                if (newest) close_frame(newest.Get());
+                newest = std::move(f);
+            }
+            if (!newest) return S_OK;
+            ComPtr<WGC::IDirect3D11CaptureFrame> prev;
             {
                 std::lock_guard lock(mu_);
+                if (closed_ || !rt_) {
+                    close_frame(newest.Get());
+                    return S_OK;
+                }
+                prev = std::move(rt_->latest_frame);
+                rt_->latest_frame = std::move(newest);
                 ++arrived_seq_;
             }
             cv_.notify_all();
+            if (prev) close_frame(prev.Get());
             return S_OK;
         });
     if (SUCCEEDED(rt_->pool->add_FrameArrived(on_arrived.Get(), &rt_->arrived_tok))) rt_->has_arrived = true;
@@ -231,6 +270,13 @@ bool WgcCapture::init(const std::wstring& gdi_name) {
     ComPtr<WGC::IGraphicsCaptureSession3> session3;
     if (SUCCEEDED(rt_->session.As(&session3))) session3->put_IsBorderRequired(FALSE);
 
+    // Uncap capture cadence on Windows 11 24H2/25H2+ (26100+): prevents default throttling.
+    ComPtr<WGC::IGraphicsCaptureSession5> session5;
+    if (SUCCEEDED(rt_->session.As(&session5))) {
+        WF::TimeSpan zero{0};
+        session5->put_MinUpdateInterval(zero);
+    }
+
     if (FAILED(hr = rt_->session->StartCapture())) {
         DM_LOGW("WGC: StartCapture failed %s", hr_string(hr).c_str());
         shutdown();
@@ -243,27 +289,33 @@ bool WgcCapture::init(const std::wstring& gdi_name) {
 }
 
 void WgcCapture::shutdown() {
+    ComPtr<WGC::IDirect3D11CaptureFrame> pending;
+    RuntimeState* rt = nullptr;
     {
         std::lock_guard lock(mu_);
         closed_ = true;
+        rt = rt_;
+        if (rt_) pending = std::move(rt_->latest_frame);
     }
     cv_.notify_all();
+    if (pending) close_frame(pending.Get());
 
-    if (rt_) {
-        if (rt_->pool && rt_->has_arrived) {
-            rt_->pool->remove_FrameArrived(rt_->arrived_tok);
-            rt_->has_arrived = false;
+    if (rt) {
+        if (rt->pool && rt->has_arrived) {
+            rt->pool->remove_FrameArrived(rt->arrived_tok);
+            rt->has_arrived = false;
         }
-        if (rt_->item && rt_->has_closed) {
-            rt_->item->remove_Closed(rt_->closed_tok);
-            rt_->has_closed = false;
+        if (rt->item && rt->has_closed) {
+            rt->item->remove_Closed(rt->closed_tok);
+            rt->has_closed = false;
         }
         ComPtr<WF::IClosable> closeable;
-        if (rt_->session && SUCCEEDED(rt_->session.As(&closeable))) closeable->Close();
+        if (rt->session && SUCCEEDED(rt->session.As(&closeable))) closeable->Close();
         closeable.Reset();
-        if (rt_->pool && SUCCEEDED(rt_->pool.As(&closeable))) closeable->Close();
-        delete rt_;
+        if (rt->pool && SUCCEEDED(rt->pool.As(&closeable))) closeable->Close();
+        std::lock_guard lock(mu_);
         rt_ = nullptr;
+        delete rt;
     }
     context_.Reset();
     device_.Reset();
@@ -271,62 +323,42 @@ void WgcCapture::shutdown() {
 }
 
 WgcCapture::Result WgcCapture::capture(uint32_t timeout_ms, ID3D11Texture2D* copy_to) {
-    if (!rt_ || !rt_->pool || !copy_to) return Result::Error;
+    if (!copy_to) return Result::Error;
 
-    auto drain_newest = [&]() -> ComPtr<WGC::IDirect3D11CaptureFrame> {
-        ComPtr<WGC::IDirect3D11CaptureFrame> newest;
-        for (;;) {
-            ComPtr<WGC::IDirect3D11CaptureFrame> f;
-            const HRESULT hr = rt_->pool->TryGetNextFrame(&f);
-            if (FAILED(hr) || !f) break;
-            if (newest) {
-                ComPtr<WF::IClosable> old_close;
-                if (SUCCEEDED(newest.As(&old_close))) old_close->Close();
-            }
-            newest = std::move(f);
-        }
-        return newest;
-    };
-
-    ComPtr<WGC::IDirect3D11CaptureFrame> frame = drain_newest();
-    if (!frame) {
+    ComPtr<WGC::IDirect3D11CaptureFrame> frame;
+    {
         std::unique_lock lock(mu_);
-        if (closed_) return Result::Lost;
-        cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
-                     [&] { return arrived_seq_ > handled_seq_ || closed_; });
-        handled_seq_ = arrived_seq_;
-        if (closed_) return Result::Lost;
-        lock.unlock();
-        frame = drain_newest();
-    } else {
-        std::lock_guard lock(mu_);
+        if (!rt_ || closed_) return Result::Lost;
+        if (!rt_->latest_frame) {
+            cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
+                         [&] { return (rt_ && rt_->latest_frame != nullptr) || closed_; });
+        }
+        if (closed_ || !rt_) return Result::Lost;
+        frame = std::move(rt_->latest_frame);
         handled_seq_ = arrived_seq_;
     }
 
-    if (!frame) return closed_ ? Result::Lost : Result::Timeout;
-
-    ComPtr<WF::IClosable> frame_close;
-    frame.As(&frame_close);
+    if (!frame) return Result::Timeout;
 
     ComPtr<WGD11::IDirect3DSurface> surf;
     ComPtr<Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess> access;
     ComPtr<ID3D11Texture2D> src_tex;
     if (FAILED(frame->get_Surface(&surf)) || FAILED(surf.As(&access)) ||
         FAILED(access->GetInterface(IID_PPV_ARGS(&src_tex)))) {
-        if (frame_close) frame_close->Close();
+        close_frame(frame.Get());
         return Result::Error;
     }
 
     D3D11_TEXTURE2D_DESC sd{};
     src_tex->GetDesc(&sd);
     if (sd.Width != width_ || sd.Height != height_) {
-        if (frame_close) frame_close->Close();
+        close_frame(frame.Get());
         DM_LOGI("WGC: monitor resized %ux%u -> %ux%u", width_, height_, sd.Width, sd.Height);
         return Result::Lost;
     }
 
     context_->CopyResource(copy_to, src_tex.Get());
-    if (frame_close) frame_close->Close();
+    close_frame(frame.Get());
     return Result::Frame;
 }
 

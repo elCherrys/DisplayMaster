@@ -8,7 +8,9 @@
 
 namespace dm {
 
-bool DdaCapture::init(const std::wstring& gdi_name) {
+bool DdaCapture::init(const std::wstring& gdi_name, ID3D11Device* existing_device) {
+    shutdown();
+    last_dup_error_ = S_OK;
     ComPtr<IDXGIFactory1> factory;
     if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return false;
 
@@ -35,20 +37,25 @@ bool DdaCapture::init(const std::wstring& gdi_name) {
     }
     adapter_->GetDesc1(&adapter_desc_);
 
-    const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
-    // VIDEO_SUPPORT: needed for the video processor (BGRA -> NV12) on this device.
-    const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
-    HRESULT hr = D3D11CreateDevice(adapter_.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags, levels,
-                                   ARRAYSIZE(levels), D3D11_SDK_VERSION, &device_, nullptr, &context_);
-    if (FAILED(hr)) {
-        DM_LOGE("DDA: D3D11CreateDevice failed %s", hr_string(hr).c_str());
-        return false;
+    if (existing_device) {
+        device_ = existing_device;
+        device_->GetImmediateContext(&context_);
+    } else {
+        const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
+        // VIDEO_SUPPORT: needed for the video processor (BGRA -> NV12) on this device.
+        const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+        HRESULT hr = D3D11CreateDevice(adapter_.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags, levels,
+                                       ARRAYSIZE(levels), D3D11_SDK_VERSION, &device_, nullptr, &context_);
+        if (FAILED(hr)) {
+            DM_LOGE("DDA: D3D11CreateDevice failed %s", hr_string(hr).c_str());
+            return false;
+        }
+        // Encoders may use the device from another thread.
+        ComPtr<ID3D11Multithread> mt;
+        if (SUCCEEDED(context_.As(&mt))) mt->SetMultithreadProtected(TRUE);
+        ComPtr<IDXGIDevice1> dxgi_dev1;
+        if (SUCCEEDED(device_.As(&dxgi_dev1))) dxgi_dev1->SetMaximumFrameLatency(1);
     }
-    // Encoders may use the device from another thread.
-    ComPtr<ID3D11Multithread> mt;
-    if (SUCCEEDED(context_.As(&mt))) mt->SetMultithreadProtected(TRUE);
-    ComPtr<IDXGIDevice1> dxgi_dev1;
-    if (SUCCEEDED(device_.As(&dxgi_dev1))) dxgi_dev1->SetMaximumFrameLatency(1);
 
     DM_LOGI("DDA: %s on \"%s\" %ux%u", to_utf8(gdi_name).c_str(), to_utf8(adapter_desc_.Description).c_str(),
             width_, height_);
@@ -56,6 +63,18 @@ bool DdaCapture::init(const std::wstring& gdi_name) {
     // A failure here (e.g. the UAC secure desktop is up) is retried by capture().
     duplicate();
     return true;
+}
+
+void DdaCapture::shutdown() {
+    if (holding_frame_ && dup_) dup_->ReleaseFrame();
+    holding_frame_ = false;
+    size_changed_ = false;
+    dup_.Reset();
+    cursor_ = CursorCompositor{};
+    context_.Reset();
+    device_.Reset();
+    output_.Reset();
+    adapter_.Reset();
 }
 
 bool DdaCapture::duplicate() {
